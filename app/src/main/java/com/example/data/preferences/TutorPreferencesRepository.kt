@@ -34,12 +34,13 @@ class TutorPreferencesRepository(private val context: Context) {
 
     val preferencesFlow: Flow<TutorPreferences> = context.tutorDataStore.data.map { prefs ->
         val savedKey = prefs[Keys.API_KEY].orEmpty().trim()
-        val savedProxy = prefs[Keys.PROXY_URL].orEmpty().trim()
+        val storedProxy = prefs[Keys.PROXY_URL]?.trim()
+        val savedProxy = if (storedProxy.isNullOrEmpty()) TutorPreferences.DEFAULT_PROXY_URL else storedProxy
         val storedMode = prefs[Keys.CONNECTION_MODE]
         // Keep existing BYOK users smoothly on BYOK if they saved a key before proxy mode existed
         val resolvedMode = when {
             storedMode != null -> ConnectionMode.fromId(storedMode)
-            savedKey.isNotEmpty() && savedProxy.isEmpty() -> ConnectionMode.BYOK
+            savedKey.isNotEmpty() && storedProxy.isNullOrEmpty() -> ConnectionMode.BYOK
             else -> ConnectionMode.PROXY
         }
 

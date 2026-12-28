@@ -122,12 +122,78 @@ function extractTutorJson(geminiPayload) {
   };
 }
 
+function htmlLandingPage(configured) {
+  const badgeText = configured
+    ? "Online · Gemini Proxy Ready"
+    : "Online · Add GEMINI_API_KEY Secret";
+  const badgeBg = configured ? "#DCF5E8" : "#FCE6D4";
+  const badgeColor = configured ? "#196E47" : "#9E4612";
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Salya-English-tutor Proxy</title>
+  <style>
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #FBF8F3; color: #1F1B18; display: flex; min-height: 100vh; align-items: center; justify-content: center; padding: 24px; }
+    .card { max-width: 520px; width: 100%; background: #FFFFFF; border: 1px solid #E5DDD0; border-radius: 24px; padding: 32px; box-shadow: 0 10px 30px rgba(31,27,24,0.06); }
+    .badge { display: inline-block; background: ${badgeBg}; color: ${badgeColor}; font-size: 12px; font-weight: 700; letter-spacing: 0.03em; padding: 6px 12px; border-radius: 999px; margin-bottom: 16px; }
+    h1 { margin: 0 0 8px; font-size: 24px; color: #0F6B5E; }
+    p { margin: 0 0 16px; line-height: 1.55; color: #4F4841; font-size: 15px; }
+    .box { background: #F6F1E9; border-radius: 14px; padding: 14px 16px; font-size: 13px; color: #2D2723; margin-bottom: 18px; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: #0F6B5E; }
+    a { color: #0F6B5E; font-weight: 600; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .footer { font-size: 13px; color: #6E655D; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="badge">${badgeText}</div>
+    <h1>Salya-English-tutor</h1>
+    <p>This Cloudflare Worker securely powers the AI English-speaking tutor (<strong>Salya</strong> &amp; <strong>Arjun</strong>) so learners can practice with zero API key setup.</p>
+    <div class="box">
+      <div><strong>Health check:</strong> <a href="/health">GET /health</a></div>
+      <div style="margin-top:6px;"><strong>Tutor API:</strong> <code>POST /v1/tutor</code></div>
+      <div style="margin-top:6px;"><strong>App setting:</strong> <code>https://salya.mehartech.online</code></div>
+    </div>
+    <p class="footer">Open-source project by <a href="https://github.com/MeharSesetti/Salya-English-tutor">MeharSesetti</a> · Powered by Cloudflare Workers &amp; Gemini.</p>
+  </main>
+</body>
+</html>`;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: corsHeaders(env) });
+    }
+
+    if (request.method === "GET" && (url.pathname === "/" || url.pathname === "")) {
+      const configured = Boolean(env.GEMINI_API_KEY);
+      const accept = request.headers.get("Accept") || "";
+      if (accept.includes("application/json") && !accept.includes("text/html")) {
+        return jsonResponse(
+          {
+            ok: true,
+            service: "salya-english-tutor-proxy",
+            configured,
+            endpoints: { health: "/health", tutor: "POST /v1/tutor" },
+          },
+          200,
+          env
+        );
+      }
+      return new Response(htmlLandingPage(configured), {
+        status: 200,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+        },
+      });
     }
 
     if (request.method === "GET" && url.pathname === "/health") {

@@ -87,7 +87,7 @@ enum class TutorCharacter(
 
 data class TutorPreferences(
     val connectionMode: ConnectionMode = ConnectionMode.PROXY,
-    val proxyUrl: String = "",
+    val proxyUrl: String = DEFAULT_PROXY_URL,
     val proxyAppToken: String = "",
     val apiKey: String = "",
     val nativeLanguage: NativeLanguage = NativeLanguage.TELUGU,
@@ -95,6 +95,9 @@ data class TutorPreferences(
     val tutorCharacter: TutorCharacter = TutorCharacter.FEMALE,
     val onboardingDone: Boolean = false,
 ) {
+    companion object {
+        const val DEFAULT_PROXY_URL = "https://salya.mehartech.online"
+    }
     val hasValidProxyUrl: Boolean
         get() = proxyUrl.trim().startsWith("https://", ignoreCase = true) && proxyUrl.trim().length > 10
 

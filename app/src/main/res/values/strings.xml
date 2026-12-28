@@ -120,7 +120,7 @@
     <string name="settings_mode_proxy">Cloudflare Proxy</string>
     <string name="settings_mode_byok">Own API Key</string>
     <string name="settings_proxy_url_label">Worker Proxy URL</string>
-    <string name="settings_proxy_url_placeholder">https://salya-tutor-proxy.yourname.workers.dev</string>
+    <string name="settings_proxy_url_placeholder">https://salya.mehartech.online</string>
     <string name="settings_proxy_url_helper">Keeps your free Gemini key hidden on Cloudflare\'s free edge servers so users never paste a key.</string>
     <string name="settings_proxy_token_label">Optional App Token (X-App-Token)</string>
     <string name="settings_proxy_token_placeholder">Leave blank unless APP_TOKEN secret is set</string>
