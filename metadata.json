@@ -1,0 +1,6 @@
+{
+  "name": "LinguaVoice",
+  "description": "Open-source BYOK AI English-speaking tutor with on-device speech recognition, voice feedback, grammar corrections, and native-language tips.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

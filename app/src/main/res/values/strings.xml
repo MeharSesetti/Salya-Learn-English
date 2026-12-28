@@ -1,0 +1,95 @@
+<resources>
+    <string name="app_name">LinguaVoice</string>
+
+    <!-- Navigation & Common -->
+    <string name="action_back">Back</string>
+    <string name="action_settings">Settings</string>
+    <string name="action_save">Save Preferences</string>
+    <string name="action_saved">Preferences saved</string>
+    <string name="action_retry">Try again</string>
+    <string name="action_clear_chat">Restart conversation</string>
+    <string name="action_dismiss">Dismiss</string>
+    <string name="action_open_settings">Set up API key</string>
+    <string name="action_get_started">Start Practicing</string>
+    <string name="action_get_free_key">Get a free key from Google AI Studio</string>
+
+    <!-- Home Screen -->
+    <string name="home_greeting_eyebrow">DAILY SPEAKING STUDIO</string>
+    <string name="home_hero_title">Speak English\nwith confidence</string>
+    <string name="home_hero_subtitle">Practice real conversations aloud and get gentle corrections in %1$s.</string>
+    <string name="home_scenarios_heading">Choose a Scenario</string>
+    <string name="home_scenarios_subheading">Tap any card to begin a live voice session</string>
+    <string name="home_key_banner_title">Connect your Gemini API key</string>
+    <string name="home_key_banner_body">Add your own free Google AI Studio key once. It stays privately on this device.</string>
+    <string name="home_key_ready_badge">BYOK Ready</string>
+    <string name="home_key_missing_badge">Setup Needed</string>
+    <string name="home_native_chip">Tips: %1$s</string>
+    <string name="home_accent_chip">Voice: %1$s</string>
+
+    <!-- Scenarios -->
+    <string name="scenario_free_talk_title">Free Talk</string>
+    <string name="scenario_free_talk_desc">Chat casually about movies, travel, hobbies, or anything on your mind.</string>
+    <string name="scenario_job_interview_title">Job Interview</string>
+    <string name="scenario_job_interview_desc">Rehearse crisp answers, strengths, and behavioral follow-up questions.</string>
+    <string name="scenario_ordering_food_title">Ordering Food</string>
+    <string name="scenario_ordering_food_desc">Order coffee, ask about ingredients, and customize meals naturally.</string>
+    <string name="scenario_office_talk_title">Office Small Talk</string>
+    <string name="scenario_office_talk_desc">Build fluency in standups, coffee breaks, and friendly team chats.</string>
+    <string name="scenario_daily_routine_title">Daily Routine</string>
+    <string name="scenario_daily_routine_desc">Talk smoothly through your morning habits, work hours, and evenings.</string>
+
+    <!-- Settings / Onboarding Screen -->
+    <string name="settings_title">Tutor Setup</string>
+    <string name="settings_onboarding_headline">Your private AI voice tutor</string>
+    <string name="settings_onboarding_subtitle">No servers, no accounts. Bring your own free Gemini API key and choose your native language for instant grammar tips.</string>
+    <string name="settings_api_key_section">Gemini API Key</string>
+    <string name="settings_api_key_label">API Key</string>
+    <string name="settings_api_key_placeholder">Paste AIza… key from Google AI Studio</string>
+    <string name="settings_api_key_helper">Stored locally on your device only and sent directly to Gemini over HTTPS.</string>
+    <string name="settings_api_key_show">Show API key</string>
+    <string name="settings_api_key_hide">Hide API key</string>
+    <string name="settings_api_key_clear">Clear saved key</string>
+    <string name="settings_how_to_get_key">How to get a free key</string>
+    <string name="settings_step_1">1. Open Google AI Studio in your browser.</string>
+    <string name="settings_step_2">2. Sign in and tap \"Create API key\".</string>
+    <string name="settings_step_3">3. Copy the key and paste it above.</string>
+    <string name="settings_language_section">Native Language for Tips</string>
+    <string name="settings_language_label">Choose native language</string>
+    <string name="settings_accent_section">Tutor Voice Accent</string>
+    <string name="settings_accent_us">US English (en-US)</string>
+    <string name="settings_accent_in">Indian English (en-IN)</string>
+    <string name="settings_privacy_note">Zero backend servers. Your key and transcripts never leave the direct connection between your phone and Google Gemini.</string>
+    <string name="settings_key_saved_status">Key configured locally</string>
+    <string name="settings_key_empty_status">No key saved yet</string>
+    <string name="settings_key_invalid_error">Please enter a valid Gemini API key before saving.</string>
+    <string name="settings_browser_error">Could not open browser. Visit https://aistudio.google.com/apikey</string>
+
+    <!-- Voice Chat Screen -->
+    <string name="chat_hold_or_tap_hint">Hold or tap to speak</string>
+    <string name="chat_listening">Listening… release or tap to send</string>
+    <string name="chat_thinking">Tutor is replying…</string>
+    <string name="chat_speak_cd">Speak to tutor</string>
+    <string name="chat_stop_listening_cd">Stop listening and send</string>
+    <string name="chat_type_toggle_cd">Switch to keyboard typing</string>
+    <string name="chat_voice_toggle_cd">Switch to voice microphone</string>
+    <string name="chat_send_cd">Send message</string>
+    <string name="chat_type_placeholder">Type your reply in English…</string>
+    <string name="chat_replay_cd">Replay tutor voice</string>
+    <string name="chat_stop_audio_cd">Stop tutor voice</string>
+    <string name="chat_correction_label">Better phrasing</string>
+    <string name="chat_perfect_label">Natural &amp; accurate</string>
+    <string name="chat_tip_label">Tip in %1$s</string>
+    <string name="chat_mic_permission_title">Microphone permission needed</string>
+    <string name="chat_mic_permission_body">Allow audio recording so Android Speech-to-Text can transcribe your voice on-device. You can also type using the keyboard icon.</string>
+    <string name="chat_mic_permission_button">Grant Microphone</string>
+    <string name="chat_stt_unavailable">Speech recognition is not available on this device. Use the keyboard button to practice by typing.</string>
+    <string name="chat_missing_key_title">Gemini API key required</string>
+    <string name="chat_missing_key_body">Add your free Gemini API key in Tutor Setup to get live replies, grammar corrections, and tips.</string>
+    <string name="chat_error_prefix">Couldn\'t reach Gemini</string>
+    <string name="chat_live_preview_label">Hearing you:</string>
+    <string name="chat_tutor_role">AI English Tutor</string>
+    <string name="chat_restart_confirm_title">Restart this scenario?</string>
+    <string name="chat_restart_confirm_body">Your current conversation turns in this session will be cleared.</string>
+    <string name="chat_restart_confirm_action">Restart</string>
+    <string name="chat_cancel">Cancel</string>
+</resources>
