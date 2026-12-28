@@ -37,13 +37,14 @@ Maintained by [MeharSesetti](https://github.com/MeharSesetti).
 ## Building Locally
 
 ### Prerequisites
-- Android Studio (latest stable) with JDK 17
+- Android Studio (latest stable) with JDK 21
 - Android SDK 37 (`minSdk 24`)
 
 ### Build from CLI
 ```bash
 git clone https://github.com/MeharSesetti/Salya-English-tutor.git
 cd Salya-English-tutor
+base64 -d debug.keystore.base64 > debug.keystore
 ./gradlew :app:assembleDebug
 ```
 The APK is output to `app/build/outputs/apk/debug/app-debug.apk`.
@@ -52,10 +53,10 @@ The APK is output to `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Automated APK Builds (GitHub Actions)
 
-Every push to `main` automatically runs [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) to compile the app and publish `Salya-English-tutor-debug-apk` under the **Actions** tab for direct download and sideloading.
+Every push to `main` or `master` automatically runs [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) to restore the debug keystore, compile the app with JDK 21, and publish `Salya-English-tutor-debug-apk` under the **Actions** tab for direct download and sideloading.
 
 ---
 
 ## License
 
-Released under the [MIT License](https://opensource.org/licenses/MIT).
+Released under the [MIT License](LICENSE).
