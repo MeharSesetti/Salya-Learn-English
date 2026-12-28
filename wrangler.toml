@@ -2,9 +2,12 @@ name = "salya-english-tutor-proxy"
 main = "cloudflare-worker/src/index.js"
 compatibility_date = "2026-12-01"
 
+[ai]
+binding = "AI"
+
 [vars]
-# Store GEMINI_API_KEY (and optional APP_TOKEN) as Secrets in Cloudflare Dashboard
-# or with: npx wrangler secret put GEMINI_API_KEY
+# Zero API key required! Uses Cloudflare Workers AI automatically via [ai] binding.
+# Optional upgrade: add a GEMINI_API_KEY secret for Gemini 2.5 Flash quality.
 ALLOWED_ORIGIN = "*"
 MAX_HISTORY_TURNS = "10"
 MAX_USER_CHARS = "1000"

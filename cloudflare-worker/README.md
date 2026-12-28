@@ -1,29 +1,11 @@
-# Free Cloudflare Worker Proxy for Salya-English-tutor
+# Free Cloudflare Workers AI App & Proxy (Zero API Key Needed)
 
-Deploy this tiny Worker to Cloudflare's free tier (100,000 requests/day) so users can speak with **Salya** or **Arjun** immediately—with **zero API key setup** on their phones.
+This Worker runs **Salya-English-tutor** directly on Cloudflare's free tier using the built-in **Cloudflare Workers AI** (`[ai] binding = "AI"`)—**no `GEMINI_API_KEY`, no credit card, no secrets required!**
 
-Your Google AI Studio free-tier `GEMINI_API_KEY` stays securely inside **Cloudflare Secrets**, never inside the Android APK or GitHub repository.
+- **`GET /`** → Opens the full interactive web tutor (**Salya** & **Arjun**, gestures, mic, voice, 5 scenarios, 11 languages)
+- **`GET /health`** → Returns `{ "ok": true, "configured": true, "provider": "cloudflare-workers-ai" }`
+- **`POST /v1/tutor`** → Powers both the web app and the Android APK
 
-## Option 1: Deploy via Cloudflare Dashboard (GitHub Auto-Deploy)
+## Optional Upgrade: Gemini 2.5 Flash
 
-1. Connect your GitHub repository to **Cloudflare Workers & Pages → Create Worker**.
-2. Keep the default **Root directory** (`/`) and **Deploy command** (`npx wrangler deploy`)—the root [`wrangler.toml`](../wrangler.toml) points straight to `cloudflare-worker/src/index.js`.
-3. After deploying, go to **Worker → Settings → Variables and Secrets** and add a **Secret**:
-   - Name: `GEMINI_API_KEY`
-   - Value: your free key from [Google AI Studio](https://aistudio.google.com/apikey)
-   *(Optional: add a `APP_TOKEN` secret to require `X-App-Token`.)*
-4. Click **Deploy** (or push to `main`). Visit `<your-worker-url>/health` — it should return `{"ok":true,"configured":true}`.
-
-## Option 2: Deploy via CLI
-
-```bash
-npx wrangler login
-npx wrangler secret put GEMINI_API_KEY
-npx wrangler deploy
-```
-
-## Connect It in the App
-
-1. Open **Salya-English-tutor → Tutor Setup**.
-2. Select **Cloudflare Proxy**.
-3. Paste your `https://*.workers.dev` URL and tap **Save Preferences**.
+If you ever want Gemini quality (strongest tips for Indic & East Asian scripts), just add a **Secret** named `GEMINI_API_KEY` under **Worker → Settings → Variables and Secrets**. The Worker automatically switches to Gemini 2.5 Flash when that secret exists, and falls back to free Cloudflare Workers AI when it doesn't!

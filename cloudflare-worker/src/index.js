@@ -1,15 +1,18 @@
 /**
  * Salya-English-tutor Cloudflare Worker
  *
+ * ZERO API KEY REQUIRED:
+ *   Uses Cloudflare Workers AI (`env.AI` binding) automatically on the free tier!
+ *   Optionally, set `GEMINI_API_KEY` as a Worker Secret to upgrade to Gemini 2.5 Flash.
+ *
  * Serves:
  *   - GET  /          -> Full interactive web voice-tutor app (Salya & Arjun)
- *   - GET  /health    -> JSON readiness status (never exposes secrets)
- *   - POST /v1/tutor  -> Protected Gemini 2.5 Flash JSON proxy for web + Android app
- *
- * Secrets (set in Cloudflare Worker -> Settings -> Variables and Secrets):
- *   - GEMINI_API_KEY (required)
- *   - APP_TOKEN      (optional shared client token checked via X-App-Token)
+ *   - GET  /health    -> JSON readiness status & active AI provider
+ *   - POST /v1/tutor  -> Free AI tutor endpoint for web + Android app
  */
+
+const WORKERS_AI_PRIMARY = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+const WORKERS_AI_FALLBACK = "@cf/meta/llama-3.1-8b-instruct";
 
 const GEMINI_ENDPOINT =
   "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
@@ -124,15 +127,99 @@ function extractTutorJson(geminiPayload) {
   };
 }
 
-function renderWebApp(configured) {
+function parseTutorObjectFromText(raw) {
+  if (raw && typeof raw === "object" && typeof raw.reply === "string") {
+    return {
+      reply: raw.reply.trim(),
+      corrected: typeof raw.corrected === "string" ? raw.corrected.trim() : "",
+      tip: typeof raw.tip === "string" ? raw.tip.trim() : "",
+    };
+  }
+  if (typeof raw !== "string" || !raw.trim()) return null;
+
+  let cleaned = raw.trim();
+  if (cleaned.startsWith("```")) {
+    cleaned = cleaned
+      .replace(/^```json\s*/i, "")
+      .replace(/^```\s*/, "")
+      .replace(/```$/, "")
+      .trim();
+  }
+
+  try {
+    const direct = JSON.parse(cleaned);
+    if (direct && typeof direct.reply === "string" && direct.reply.trim()) {
+      return {
+        reply: direct.reply.trim(),
+        corrected: typeof direct.corrected === "string" ? direct.corrected.trim() : "",
+        tip: typeof direct.tip === "string" ? direct.tip.trim() : "",
+      };
+    }
+  } catch {
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+    if (start !== -1 && end > start) {
+      try {
+        const sliced = JSON.parse(cleaned.slice(start, end + 1));
+        if (sliced && typeof sliced.reply === "string" && sliced.reply.trim()) {
+          return {
+            reply: sliced.reply.trim(),
+            corrected: typeof sliced.corrected === "string" ? sliced.corrected.trim() : "",
+            tip: typeof sliced.tip === "string" ? sliced.tip.trim() : "",
+          };
+        }
+      } catch {
+        // Fall through to plain-text safe wrap below
+      }
+    }
+  }
+
+  return {
+    reply: cleaned.slice(0, 600),
+    corrected: "",
+    tip: "",
+  };
+}
+
+async function callWorkersAi(env, systemPrompt, historyTurns, userInput) {
+  const messages = [{ role: "system", content: systemPrompt }];
+  for (const turn of historyTurns) {
+    messages.push({
+      role: turn.role === "model" ? "assistant" : "user",
+      content: turn.parts[0].text,
+    });
+  }
+  messages.push({ role: "user", content: userInput });
+
+  const jsonPrompt = {
+    messages,
+    temperature: 0.6,
+    max_tokens: 320,
+  };
+
+  let lastErr = null;
+  for (const model of [WORKERS_AI_PRIMARY, WORKERS_AI_FALLBACK]) {
+    try {
+      const output = await env.AI.run(model, jsonPrompt);
+      const parsed = parseTutorObjectFromText(output?.response ?? output);
+      if (parsed && parsed.reply) {
+        return { ok: true, data: parsed, provider: model };
+      }
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  return {
+    ok: false,
+    error: `Cloudflare Workers AI request failed${lastErr?.message ? ": " + lastErr.message : "."}`,
+  };
+}
+
+function renderWebApp(configured, providerLabel) {
   const setupBanner = configured
-    ? ""
+    ? `<div style="background:#DCF5E8;color:#196E47;border-radius:999px;padding:6px 14px;font-size:12.5px;font-weight:700;align-self:center;">✓ Live · ${providerLabel} (No API key needed)</div>`
     : `<div class="warn" id="setupWarn">
-        <strong>One step left to enable live AI replies:</strong> In Cloudflare Dashboard open
-        <strong>Workers &amp; Pages → salya-english-tutor-proxy → Settings → Variables and Secrets → Add → Secret</strong>,
-        set name <code>GEMINI_API_KEY</code> to your free key from
-        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>,
-        then save &amp; reload this page.
+        <strong>AI binding missing:</strong> Push the updated <code>wrangler.toml</code> (with <code>[ai] binding = "AI"</code>) to enable free Cloudflare Workers AI with zero API keys—or add an optional <code>GEMINI_API_KEY</code> secret.
       </div>`;
 
   return `<!doctype html>
@@ -689,8 +776,13 @@ export default {
       return new Response(null, { status: 204, headers: corsHeaders(env) });
     }
 
+    const hasGemini = Boolean(env.GEMINI_API_KEY);
+    const hasWorkersAi = Boolean(env.AI && typeof env.AI.run === "function");
+    const configured = hasGemini || hasWorkersAi;
+    const provider = hasGemini ? "gemini-2.5-flash" : hasWorkersAi ? "cloudflare-workers-ai" : "none";
+    const providerLabel = hasGemini ? "Gemini 2.5 Flash" : "Cloudflare Workers AI";
+
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "")) {
-      const configured = Boolean(env.GEMINI_API_KEY);
       const accept = request.headers.get("Accept") || "";
       if (accept.includes("application/json") && !accept.includes("text/html")) {
         return jsonResponse(
@@ -698,13 +790,14 @@ export default {
             ok: true,
             service: "salya-english-tutor-proxy",
             configured,
+            provider,
             endpoints: { health: "/health", tutor: "POST /v1/tutor" },
           },
           200,
           env
         );
       }
-      return new Response(renderWebApp(configured), {
+      return new Response(renderWebApp(configured, providerLabel), {
         status: 200,
         headers: {
           "Content-Type": "text/html; charset=utf-8",
@@ -718,7 +811,8 @@ export default {
         {
           ok: true,
           service: "salya-english-tutor-proxy",
-          configured: Boolean(env.GEMINI_API_KEY),
+          configured,
+          provider,
         },
         200,
         env
@@ -729,9 +823,9 @@ export default {
       return jsonResponse({ error: "Not found" }, 404, env);
     }
 
-    if (!env.GEMINI_API_KEY) {
+    if (!configured) {
       return jsonResponse(
-        { error: "Worker GEMINI_API_KEY secret is not configured yet. Add it in Cloudflare Worker Settings -> Variables and Secrets." },
+        { error: "Neither Cloudflare Workers AI ([ai] binding) nor GEMINI_API_KEY is configured yet." },
         503,
         env
       );
@@ -768,15 +862,34 @@ export default {
       typeof body.nativeLanguageId === "string" ? body.nativeLanguageId : "telugu";
     const tutorName = typeof body.tutorName === "string" ? body.tutorName : "Salya";
 
-    const contents = sanitizeHistory(body.history, maxTurns, maxChars);
-    contents.push({
-      role: "user",
-      parts: [{ text: userInput.slice(0, maxChars) }],
-    });
+    const systemPrompt = buildSystemInstruction(scenarioId, nativeLanguageId, tutorName);
+    const historyTurns = sanitizeHistory(body.history, maxTurns, maxChars);
+
+    // Use Gemini 2.5 Flash if optional secret is set; otherwise run FREE on Cloudflare Workers AI!
+    if (!hasGemini && hasWorkersAi) {
+      const aiResult = await callWorkersAi(
+        env,
+        systemPrompt,
+        historyTurns,
+        userInput.slice(0, maxChars)
+      );
+      if (!aiResult.ok) {
+        return jsonResponse({ error: aiResult.error }, 502, env);
+      }
+      return jsonResponse(aiResult.data, 200, env);
+    }
+
+    const contents = [
+      ...historyTurns,
+      {
+        role: "user",
+        parts: [{ text: userInput.slice(0, maxChars) }],
+      },
+    ];
 
     const geminiRequestBody = {
       system_instruction: {
-        parts: [{ text: buildSystemInstruction(scenarioId, nativeLanguageId, tutorName) }],
+        parts: [{ text: systemPrompt }],
       },
       contents,
       generationConfig: {

@@ -2,10 +2,12 @@ name = "salya-english-tutor-proxy"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 
+[ai]
+binding = "AI"
+
 [vars]
-# Optional: restrict client requests by matching X-App-Token header.
-# For stronger protection, set GEMINI_API_KEY (and optional APP_TOKEN) using:
-#   npx wrangler secret put GEMINI_API_KEY
+# Zero API key required! Uses Cloudflare Workers AI automatically via [ai] binding.
+# Optional upgrade: add a GEMINI_API_KEY secret for Gemini 2.5 Flash quality.
 ALLOWED_ORIGIN = "*"
 MAX_HISTORY_TURNS = "10"
 MAX_USER_CHARS = "1000"
