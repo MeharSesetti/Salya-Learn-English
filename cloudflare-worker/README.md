@@ -4,29 +4,26 @@ Deploy this tiny Worker to Cloudflare's free tier (100,000 requests/day) so user
 
 Your Google AI Studio free-tier `GEMINI_API_KEY` stays securely inside **Cloudflare Secrets**, never inside the Android APK or GitHub repository.
 
-## Deploy in 4 Commands
+## Option 1: Deploy via Cloudflare Dashboard (GitHub Auto-Deploy)
 
-1. Get a free Gemini key from [Google AI Studio](https://aistudio.google.com/apikey).
-2. Log in to Cloudflare (free account):
-   ```bash
-   cd cloudflare-worker
-   npx wrangler login
-   ```
-3. Store your Gemini API key securely as a Worker secret:
-   ```bash
-   npx wrangler secret put GEMINI_API_KEY
-   ```
-   *(Optional: run `npx wrangler secret put APP_TOKEN` if you want to restrict access with a shared token.)*
-4. Deploy:
-   ```bash
-   npx wrangler deploy
-   ```
+1. Connect your GitHub repository to **Cloudflare Workers & Pages → Create Worker**.
+2. Keep the default **Root directory** (`/`) and **Deploy command** (`npx wrangler deploy`)—the root [`wrangler.toml`](../wrangler.toml) points straight to `cloudflare-worker/src/index.js`.
+3. After deploying, go to **Worker → Settings → Variables and Secrets** and add a **Secret**:
+   - Name: `GEMINI_API_KEY`
+   - Value: your free key from [Google AI Studio](https://aistudio.google.com/apikey)
+   *(Optional: add a `APP_TOKEN` secret to require `X-App-Token`.)*
+4. Click **Deploy** (or push to `main`). Visit `<your-worker-url>/health` — it should return `{"ok":true,"configured":true}`.
 
-Cloudflare prints your live HTTPS URL (for example: `https://salya-english-tutor-proxy.yourname.workers.dev`).
+## Option 2: Deploy via CLI
+
+```bash
+npx wrangler login
+npx wrangler secret put GEMINI_API_KEY
+npx wrangler deploy
+```
 
 ## Connect It in the App
 
 1. Open **Salya-English-tutor → Tutor Setup**.
-2. Select **Cloudflare Proxy (No Key)** as the Connection Mode.
+2. Select **Cloudflare Proxy**.
 3. Paste your `https://*.workers.dev` URL and tap **Save Preferences**.
-4. You can also verify your Worker anytime in a browser by visiting `<your-worker-url>/health`.

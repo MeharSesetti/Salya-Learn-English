@@ -1,0 +1,10 @@
+name = "salya-english-tutor-proxy"
+main = "cloudflare-worker/src/index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Store GEMINI_API_KEY (and optional APP_TOKEN) as Secrets in Cloudflare Dashboard
+# or with: npx wrangler secret put GEMINI_API_KEY
+ALLOWED_ORIGIN = "*"
+MAX_HISTORY_TURNS = "10"
+MAX_USER_CHARS = "1000"
