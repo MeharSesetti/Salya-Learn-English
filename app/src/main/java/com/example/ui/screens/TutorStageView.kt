@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -77,17 +78,17 @@ fun TutorStageView(
             .padding(horizontal = 20.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Animated Salya / Arjun stage frame
+        // Animated 3D-lit Salya / Arjun studio frame
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 360.dp)
-                .height(268.dp)
+                .height(276.dp)
                 .testTag("virtual_tutor_stage"),
             shape = RoundedCornerShape(32.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLowest,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            tonalElevation = 1.dp,
+            color = Color(0xFF0D1418),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+            shadowElevation = 6.dp,
         ) {
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -100,15 +101,15 @@ fun TutorStageView(
                     modifier = Modifier.fillMaxSize(),
                 )
 
-                // Gesture status chip floating cleanly at top of stage
+                // Gesture status chip floating cleanly at top of studio stage
                 Surface(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 12.dp)
                         .testTag("tutor_gesture_badge"),
                     shape = RoundedCornerShape(100.dp),
-                    color = MaterialTheme.colorScheme.background.copy(alpha = 0.92f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    color = Color(0xFF0A1115).copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -116,13 +117,13 @@ fun TutorStageView(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         val (chipIcon, chipTint) = when (gesture) {
-                            TutorGesture.WAVING -> Icons.Rounded.WavingHand to MaterialTheme.colorScheme.primary
-                            TutorGesture.LISTENING -> Icons.Rounded.Mic to MaterialTheme.colorScheme.secondary
-                            TutorGesture.THINKING -> Icons.Rounded.Psychology to tutorColors.tipAccent
-                            TutorGesture.SPEAKING -> Icons.Rounded.GraphicEq to MaterialTheme.colorScheme.primary
-                            TutorGesture.CELEBRATING -> Icons.Rounded.CheckCircle to tutorColors.perfectGreen
-                            TutorGesture.COACHING -> Icons.Rounded.AutoFixHigh to tutorColors.correctionAccent
-                            TutorGesture.IDLE -> Icons.Rounded.VolumeUp to MaterialTheme.colorScheme.onSurfaceVariant
+                            TutorGesture.WAVING -> Icons.Rounded.WavingHand to Color(0xFF2CC8AF)
+                            TutorGesture.LISTENING -> Icons.Rounded.Mic to Color(0xFFF59E56)
+                            TutorGesture.THINKING -> Icons.Rounded.Psychology to Color(0xFF7FA7F5)
+                            TutorGesture.SPEAKING -> Icons.Rounded.GraphicEq to Color(0xFF2CC8AF)
+                            TutorGesture.CELEBRATING -> Icons.Rounded.CheckCircle to Color(0xFF4ADE80)
+                            TutorGesture.COACHING -> Icons.Rounded.AutoFixHigh to Color(0xFFF59E56)
+                            TutorGesture.IDLE -> Icons.Rounded.VolumeUp to Color(0xFFD4E0E3)
                         }
                         Icon(
                             imageVector = chipIcon,
@@ -133,7 +134,7 @@ fun TutorStageView(
                         Text(
                             text = "${character.displayName} · ${stringResource(gesture.labelRes)}",
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = Color(0xFFF4F7F6),
                         )
                     }
                 }
@@ -150,13 +151,13 @@ fun TutorStageView(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.9f)),
+                            .background(Color(0xFF0A1115).copy(alpha = 0.72f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.SwapHoriz,
                             contentDescription = stringResource(R.string.tutor_switch_cd),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = Color(0xFFE4ECEF),
                             modifier = Modifier.size(18.dp),
                         )
                     }

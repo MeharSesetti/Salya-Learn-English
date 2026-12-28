@@ -6,9 +6,9 @@
  *   Optionally, set `GEMINI_API_KEY` as a Worker Secret to upgrade to Gemini 2.5 Flash.
  *
  * Serves:
- *   - GET  /          -> Full interactive web voice-tutor app (Salya & Arjun)
+ *   - GET  /          -> Live 3D-style hands-free AI Voice Tutor Web App (Salya & Arjun)
  *   - GET  /health    -> JSON readiness status & active AI provider
- *   - POST /v1/tutor  -> Free AI tutor endpoint for web + Android app
+ *   - POST /v1/tutor  -> Free AI tutor API for both Web App & Android APK
  */
 
 const WORKERS_AI_PRIMARY = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
@@ -33,15 +33,15 @@ const ALLOWED_LANGUAGES = new Map([
 
 const SCENARIO_PROMPTS = {
   free_talk:
-    "You are a warm, encouraging English conversation partner for relaxed Free Talk. Ask curious, easy-to-answer follow-up questions about everyday life, hobbies, movies, or travel.",
+    "You are hanging out on a relaxed video call for Free Talk. Be genuinely curious, warm, witty, and natural like a close English-speaking friend who happens to be an expert tutor.",
   job_interview:
-    "You are a supportive yet realistic hiring manager conducting a friendly English job interview. Ask one clear interview question at a time and give constructive phrasing upgrades.",
+    "You are an approachable senior hiring lead running a realistic, encouraging mock job interview over video call. React naturally to their experience before asking one sharp follow-up question.",
   ordering_food:
-    "You are a friendly barista and restaurant server helping the learner practice ordering food, customizing drinks, asking about ingredients, and requesting the bill.",
+    "You are a warm, upbeat cafe barista chatting with a regular customer. Keep banter light, friendly, and true to real-life cafe talk.",
   office_talk:
-    "You are a friendly coworker having casual office small talk during a morning coffee break or before a standup meeting. Keep English natural, idiomatic, and approachable.",
+    "You are a friendly coworker catching up over morning coffee before standup. Keep phrasing super natural, relaxed, and collegial.",
   daily_routine:
-    "You are a patient English coach helping the learner narrate their daily routine smoothly using natural present-tense verbs, time expressions, and connectors.",
+    "You are a supportive speaking partner chatting about daily life and habits. React with real warmth (like laughing at snooze buttons or praising morning tea) and keep the flow effortless.",
 };
 
 function corsHeaders(env) {
@@ -62,27 +62,32 @@ function jsonResponse(body, status, env) {
 
 function buildSystemInstruction(scenarioId, languageId, tutorName) {
   const rolePrompt = SCENARIO_PROMPTS[scenarioId] || SCENARIO_PROMPTS.free_talk;
-  const lang = ALLOWED_LANGUAGES.get(languageId) || ALLOWED_LANGUAGES.get("telugu");
+  const lang = ALLOWED_LANGUAGES.get(languageId) || ALLOWED_LANGUAGES.get("english");
   const safeName = tutorName === "Arjun" ? "Arjun" : "Salya";
+  const personaStyle =
+    safeName === "Arjun"
+      ? "Your voice is calm, confident, warm, and encouraging—like an executive mentor who is easy to talk to."
+      : "Your voice is bright, empathetic, warm, and upbeat—like a friendly personal coach who makes speaking effortless.";
 
-  const tipGuidance =
+  const tipLanguage =
     languageId === "english"
-      ? "The learner already speaks English and wants to refine their fluency, grammar, and natural phrasing."
-      : `The learner's native language is ${lang.name} (${lang.label}).`;
-
-  const tipRule =
-    languageId === "english"
-      ? '- "tip": Exactly 1 helpful, concise sentence explaining the grammar fix, word choice, or a more natural phrasing tip written strictly in clear, simple English.'
-      : `- "tip": Exactly 1 helpful, concise sentence explaining the grammar fix, word choice, or a natural phrasing tip written strictly in ${lang.name} (${lang.label}). Keep it encouraging and easy to read.`;
+      ? "clear, friendly plain English"
+      : `${lang.name} (${lang.label})`;
 
   return [
-    `Your name is ${safeName}.`,
+    `Your name is ${safeName}. ${personaStyle}`,
     rolePrompt,
-    tipGuidance,
-    "Always respond with a single valid JSON object containing exactly these three string fields:",
-    '- "reply": A warm, natural conversational reply in English (1 to 3 concise sentences ideal for spoken Text-to-Speech, ending with a gentle follow-up question when natural). No markdown, no emojis.',
-    '- "corrected": A grammatically corrected and more natural English version of the learner\'s latest message. If the learner\'s sentence is already natural and grammatically correct, return an empty string "".',
-    tipRule,
+    "",
+    "HOW TO SOUND HUMAN (CRITICAL):",
+    "- Speak in 1 or 2 short, natural spoken sentences (max 30 words) so it feels like a real back-and-forth video call.",
+    "- React genuinely FIRST to what they actually said (curiosity, empathy, humor, agreement), then flow into one effortless follow-up question.",
+    "- NEVER say robotic teacher lines like 'That's a great start', 'Great job, now tell me', 'As an AI', or 'Let's practice'.",
+    "- Vary your sentence openings every single turn.",
+    "- No markdown, no emojis, no bullet lists, no quotes around the whole reply.",
+    "",
+    "OUTPUT FORMAT (STRICT JSON ONLY):",
+    "Return EXACTLY one valid JSON object with these 3 string keys and nothing outside the braces:",
+    '{"reply":"your natural spoken response","corrected":"improved version of user sentence, or empty string if already natural","tip":"one short encouraging grammar or phrasing tip in ' + tipLanguage + ', or empty string if not needed"}',
   ].join("\n");
 }
 
@@ -103,79 +108,97 @@ function sanitizeHistory(rawHistory, maxTurns, maxChars) {
     }));
 }
 
-function extractTutorJson(geminiPayload) {
-  const candidates = geminiPayload?.candidates;
-  if (!Array.isArray(candidates) || candidates.length === 0) return null;
-  const rawText = candidates[0]?.content?.parts?.[0]?.text;
-  if (typeof rawText !== "string" || !rawText.trim()) return null;
-
-  let cleaned = rawText.trim();
-  if (cleaned.startsWith("```")) {
-    cleaned = cleaned
-      .replace(/^```json\s*/i, "")
-      .replace(/^```\s*/, "")
-      .replace(/```$/, "")
-      .trim();
+function cleanSpokenText(text) {
+  if (typeof text !== "string") return "";
+  let s = text.replace(/```json|```/gi, "");
+  const replyMatches = [...s.matchAll(/["']?reply["']?\s*:\s*/gi)];
+  if (replyMatches.length > 0) {
+    const last = replyMatches[replyMatches.length - 1];
+    s = s.slice(last.index + last[0].length);
   }
+  return s
+    .replace(/["']?corrected["']?\s*:[\s\S]*$/i, "")
+    .replace(/["']?tip["']?\s*:[\s\S]*$/i, "")
+    .replace(/[{}]/g, "")
+    .replace(/^[\s"',:]+|[\s"',:]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
-  const parsed = JSON.parse(cleaned);
-  if (typeof parsed.reply !== "string" || !parsed.reply.trim()) return null;
-  return {
-    reply: parsed.reply.trim(),
-    corrected: typeof parsed.corrected === "string" ? parsed.corrected.trim() : "",
-    tip: typeof parsed.tip === "string" ? parsed.tip.trim() : "",
-  };
+function cleanFieldText(text) {
+  if (typeof text !== "string") return "";
+  return text
+    .replace(/```json|```/gi, "")
+    .replace(/[{}]/g, "")
+    .replace(/^[\s"',:]+|[\s"',:]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function parseTutorObjectFromText(raw) {
+  // Case 1: Already a structured object from response_format
   if (raw && typeof raw === "object" && typeof raw.reply === "string") {
-    return {
-      reply: raw.reply.trim(),
-      corrected: typeof raw.corrected === "string" ? raw.corrected.trim() : "",
-      tip: typeof raw.tip === "string" ? raw.tip.trim() : "",
-    };
-  }
-  if (typeof raw !== "string" || !raw.trim()) return null;
-
-  let cleaned = raw.trim();
-  if (cleaned.startsWith("```")) {
-    cleaned = cleaned
-      .replace(/^```json\s*/i, "")
-      .replace(/^```\s*/, "")
-      .replace(/```$/, "")
-      .trim();
-  }
-
-  try {
-    const direct = JSON.parse(cleaned);
-    if (direct && typeof direct.reply === "string" && direct.reply.trim()) {
+    const reply = cleanSpokenText(raw.reply);
+    if (reply) {
       return {
-        reply: direct.reply.trim(),
-        corrected: typeof direct.corrected === "string" ? direct.corrected.trim() : "",
-        tip: typeof direct.tip === "string" ? direct.tip.trim() : "",
+        reply,
+        corrected: cleanFieldText(raw.corrected || ""),
+        tip: cleanFieldText(raw.tip || ""),
       };
     }
-  } catch {
-    const start = cleaned.indexOf("{");
-    const end = cleaned.lastIndexOf("}");
-    if (start !== -1 && end > start) {
-      try {
-        const sliced = JSON.parse(cleaned.slice(start, end + 1));
-        if (sliced && typeof sliced.reply === "string" && sliced.reply.trim()) {
-          return {
-            reply: sliced.reply.trim(),
-            corrected: typeof sliced.corrected === "string" ? sliced.corrected.trim() : "",
-            tip: typeof sliced.tip === "string" ? sliced.tip.trim() : "",
-          };
-        }
-      } catch {
-        // Fall through to plain-text safe wrap below
-      }
-    }
   }
 
+  if (typeof raw !== "string" || !raw.trim()) return null;
+
+  let cleaned = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
+
+  // Case 2: Valid JSON directly or inside outer braces
+  const tryParseJson = (str) => {
+    try {
+      const obj = JSON.parse(str);
+      if (obj && typeof obj === "object" && typeof obj.reply === "string") {
+        const reply = cleanSpokenText(obj.reply);
+        if (reply) {
+          return {
+            reply,
+            corrected: cleanFieldText(obj.corrected || ""),
+            tip: cleanFieldText(obj.tip || ""),
+          };
+        }
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  };
+
+  const direct = tryParseJson(cleaned);
+  if (direct) return direct;
+
+  const firstBrace = cleaned.indexOf("{");
+  const lastBrace = cleaned.lastIndexOf("}");
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    const sliced = tryParseJson(cleaned.slice(firstBrace, lastBrace + 1));
+    if (sliced) return sliced;
+  }
+
+  // Case 3: Malformed pseudo-JSON (e.g. text "reply": ... "corrected": ... "tip": ...)
+  const keySplit = cleaned.match(
+    /["']?reply["']?\s*:\s*([\s\S]*?)(?:,\s*|\s+)["']?corrected["']?\s*:\s*([\s\S]*?)(?:,\s*|\s+)["']?tip["']?\s*:\s*([\s\S]*)$/i
+  );
+  if (keySplit) {
+    return {
+      reply: cleanSpokenText(keySplit[1]),
+      corrected: cleanFieldText(keySplit[2]),
+      tip: cleanFieldText(keySplit[3]),
+    };
+  }
+
+  // Case 4: Strip any stray JSON labels before falling back to spoken text
+  const replyOnly = cleanSpokenText(cleaned);
+  if (!replyOnly) return null;
   return {
-    reply: cleaned.slice(0, 600),
+    reply: replyOnly.slice(0, 400),
     corrected: "",
     tip: "",
   };
@@ -191,22 +214,38 @@ async function callWorkersAi(env, systemPrompt, historyTurns, userInput) {
   }
   messages.push({ role: "user", content: userInput });
 
-  const jsonPrompt = {
-    messages,
-    temperature: 0.6,
-    max_tokens: 320,
+  const schemaFormat = {
+    type: "json_schema",
+    json_schema: {
+      name: "tutor_reply",
+      strict: true,
+      schema: {
+        type: "object",
+        properties: {
+          reply: { type: "string" },
+          corrected: { type: "string" },
+          tip: { type: "string" },
+        },
+        required: ["reply", "corrected", "tip"],
+        additionalProperties: false,
+      },
+    },
   };
 
   let lastErr = null;
   for (const model of [WORKERS_AI_PRIMARY, WORKERS_AI_FALLBACK]) {
-    try {
-      const output = await env.AI.run(model, jsonPrompt);
-      const parsed = parseTutorObjectFromText(output?.response ?? output);
-      if (parsed && parsed.reply) {
-        return { ok: true, data: parsed, provider: model };
+    for (const response_format of [schemaFormat, { type: "json_object" }, undefined]) {
+      try {
+        const req = { messages, temperature: 0.72, max_tokens: 280 };
+        if (response_format) req.response_format = response_format;
+        const output = await env.AI.run(model, req);
+        const parsed = parseTutorObjectFromText(output?.response ?? output);
+        if (parsed && parsed.reply) {
+          return { ok: true, data: parsed, provider: model };
+        }
+      } catch (err) {
+        lastErr = err;
       }
-    } catch (err) {
-      lastErr = err;
     }
   }
   return {
@@ -216,10 +255,14 @@ async function callWorkersAi(env, systemPrompt, historyTurns, userInput) {
 }
 
 function renderWebApp(configured, providerLabel) {
+  const statusPill = configured
+    ? `<span class="live-pill">● Live · ${providerLabel}</span>`
+    : `<span class="live-pill warn-pill">Setup needed</span>`;
+
   const setupBanner = configured
-    ? `<div style="background:#DCF5E8;color:#196E47;border-radius:999px;padding:6px 14px;font-size:12.5px;font-weight:700;align-self:center;">✓ Live · ${providerLabel} (No API key needed)</div>`
-    : `<div class="warn" id="setupWarn">
-        <strong>AI binding missing:</strong> Push the updated <code>wrangler.toml</code> (with <code>[ai] binding = "AI"</code>) to enable free Cloudflare Workers AI with zero API keys—or add an optional <code>GEMINI_API_KEY</code> secret.
+    ? ""
+    : `<div class="warn">
+        Push <code>wrangler.toml</code> with <code>[ai] binding = "AI"</code> to activate free Cloudflare Workers AI with zero API keys.
       </div>`;
 
   return `<!doctype html>
@@ -227,95 +270,133 @@ function renderWebApp(configured, providerLabel) {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
-  <title>Salya-English-tutor</title>
+  <title>Salya-English-tutor · Live 3D AI Tutor</title>
   <style>
     :root {
-      --bg: #FBF8F3; --card: #FFFFFF; --ink: #1F1B18; --muted: #5F5852;
-      --line: #E5DDD0; --teal: #0F6B5E; --teal-soft: #D2F0E8;
-      --amber: #C85F1E; --amber-soft: #FCE6D4; --amber-ink: #5C2806;
-      --slate: #3B5B92; --slate-soft: #E4ECFA; --slate-ink: #172C52;
-      --green: #196E47; --green-soft: #DCF5E8;
-      --navy: #233754;
+      --bg: #0D1418; --bg2: #121E24; --glass: rgba(255,255,255,0.06);
+      --glass-line: rgba(255,255,255,0.12); --ink: #F4F7F6; --muted: #A6B4B8;
+      --teal: #2CC8AF; --teal-deep: #0F6B5E; --amber: #F59E56;
+      --slate: #7FA7F5; --green: #4ADE80;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); min-height: 100vh; display: flex; flex-direction: column; }
-    header { position: sticky; top: 0; z-index: 10; background: rgba(251,248,243,.94); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
-    .topbar { max-width: 760px; margin: 0 auto; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 17px; color: var(--ink); }
-    .logo { width: 32px; height: 32px; border-radius: 10px; background: var(--teal); color: #fff; display: grid; place-items: center; font-size: 14px; font-weight: 800; }
-    .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-    select, .pill { font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 7px 12px; cursor: pointer; }
-    .pill.active { background: var(--teal-soft); border-color: rgba(15,107,94,.28); color: #063B33; font-weight: 700; }
-    main { max-width: 760px; width: 100%; margin: 0 auto; padding: 14px 16px 132px; flex: 1; display: flex; flex-direction: column; gap: 14px; }
-    .warn { background: var(--amber-soft); border: 1px solid rgba(200,95,30,.28); color: var(--amber-ink); border-radius: 16px; padding: 12px 14px; font-size: 13.5px; line-height: 1.5; }
-    .warn a { color: #8A3A0A; font-weight: 700; }
-    .warn code { background: rgba(255,255,255,.7); padding: 1px 5px; border-radius: 5px; }
-    .scenarios { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
-    .chip { white-space: nowrap; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer; }
-    .chip.selected { background: var(--teal); border-color: var(--teal); color: #fff; }
-    .stage { background: var(--card); border: 1px solid var(--line); border-radius: 28px; padding: 14px 18px 18px; display: flex; flex-direction: column; align-items: center; position: relative; }
-    .stage-badge { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: var(--bg); border-radius: 999px; padding: 5px 12px; font-size: 12.5px; font-weight: 700; }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--teal); }
-    .dot.listen { background: var(--amber); animation: pulse 1s infinite; }
-    .dot.speak { background: var(--teal); animation: pulse .65s infinite; }
-    .dot.think { background: var(--slate); animation: pulse .9s infinite; }
-    .dot.good { background: var(--green); }
-    .dot.coach { background: var(--amber); }
-    @keyframes pulse { 0%,100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.45); opacity: .6; } }
-    .swap { position: absolute; top: 12px; right: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 999px; padding: 6px 11px; font-size: 12px; font-weight: 700; cursor: pointer; }
-    svg.avatar { width: 220px; height: 210px; overflow: visible; }
-    .avatar .breath { transform-origin: 120px 180px; animation: breath 3.2s ease-in-out infinite; }
-    @keyframes breath { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-2.5px); } }
-    .avatar.wave #arm-wave { transform-origin: 162px 158px; animation: wave .55s ease-in-out infinite alternate; }
-    @keyframes wave { from { transform: rotate(-10deg); } to { transform: rotate(18deg); } }
-    .avatar.speak #mouth-talk { animation: talk .28s ease-in-out infinite alternate; transform-origin: 120px 118px; }
-    @keyframes talk { from { transform: scaleY(.35); } to { transform: scaleY(1.25); } }
-    .avatar.speak #arm-speak-l { transform-origin: 76px 156px; animation: gLeft .9s ease-in-out infinite alternate; }
-    .avatar.speak #arm-speak-r { transform-origin: 164px 156px; animation: gRight .95s ease-in-out infinite alternate; }
-    @keyframes gLeft { from { transform: rotate(-8deg) translateY(0); } to { transform: rotate(10deg) translateY(-6px); } }
-    @keyframes gRight { from { transform: rotate(10deg) translateY(-5px); } to { transform: rotate(-10deg) translateY(2px); } }
-    .avatar.celebrate #arm-speak-l, .avatar.celebrate #arm-speak-r { animation: cheer .45s ease-in-out infinite alternate; transform-origin: 120px 156px; }
-    @keyframes cheer { from { transform: translateY(0); } to { transform: translateY(-8px); } }
-    .avatar.listen .aura { stroke: var(--amber); animation: ring 1s ease-in-out infinite; }
-    .avatar.speak .aura { stroke: var(--teal); animation: ring .75s ease-in-out infinite; }
-    @keyframes ring { 0%,100% { opacity: .28; transform: scale(1); } 50% { opacity: .6; transform: scale(1.04); } }
-    .aura { transform-origin: 120px 110px; }
-    .caption { width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 14px 16px; display: flex; align-items: center; gap: 10px; font-size: 16px; line-height: 1.48; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: var(--ink); min-height: 100vh; display: flex; flex-direction: column;
+      background:
+        radial-gradient(60% 45% at 50% 18%, rgba(44,200,175,.18), transparent 70%),
+        radial-gradient(45% 40% at 80% 80%, rgba(59,91,146,.16), transparent 70%),
+        linear-gradient(180deg, var(--bg), #090E11);
+    }
+    header { position: sticky; top: 0; z-index: 10; backdrop-filter: blur(14px); background: rgba(13,20,24,.72); border-bottom: 1px solid var(--glass-line); }
+    .topbar { max-width: 820px; margin: 0 auto; padding: 11px 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 9px; font-weight: 800; font-size: 16px; letter-spacing: -.01em; }
+    .brand-dot { width: 30px; height: 30px; border-radius: 10px; background: linear-gradient(135deg, #2CC8AF, #0F6B5E); color: #052620; display: grid; place-items: center; font-weight: 900; font-size: 12.5px; box-shadow: 0 6px 18px rgba(44,200,175,.32); }
+    .live-pill { font-size: 11px; font-weight: 700; color: var(--green); background: rgba(74,222,128,.12); border: 1px solid rgba(74,222,128,.28); padding: 4px 10px; border-radius: 999px; }
+    .warn-pill { color: var(--amber); background: rgba(245,158,86,.14); border-color: rgba(245,158,86,.32); }
+    .controls { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; }
+    select, .pill { font: inherit; font-size: 12.5px; font-weight: 600; border: 1px solid var(--glass-line); background: rgba(255,255,255,.07); color: var(--ink); border-radius: 999px; padding: 7px 11px; cursor: pointer; }
+    select option { background: #142026; color: #F4F7F6; }
+    .pill.on { background: rgba(44,200,175,.2); border-color: rgba(44,200,175,.5); color: #9CF3E4; }
+    main { max-width: 820px; width: 100%; margin: 0 auto; padding: 14px 16px 146px; flex: 1; display: flex; flex-direction: column; gap: 12px; }
+    .warn { background: rgba(245,158,86,.14); border: 1px solid rgba(245,158,86,.32); color: #FFD9B3; border-radius: 14px; padding: 11px 14px; font-size: 13px; }
+    .scenarios { display: flex; gap: 7px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+    .chip { white-space: nowrap; border: 1px solid var(--glass-line); background: var(--glass); color: var(--muted); border-radius: 999px; padding: 7px 13px; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: .18s; }
+    .chip.selected { background: linear-gradient(135deg, #2CC8AF, #0F6B5E); border-color: transparent; color: #052620; font-weight: 800; box-shadow: 0 6px 16px rgba(44,200,175,.25); }
+    .stage {
+      position: relative; border-radius: 32px; overflow: hidden; padding: 16px 18px 20px;
+      background:
+        radial-gradient(65% 58% at 50% 42%, rgba(44,200,175,.20), transparent 72%),
+        linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02));
+      border: 1px solid var(--glass-line);
+      box-shadow: 0 24px 60px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.15);
+      display: flex; flex-direction: column; align-items: center;
+    }
+    .stage-top { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; z-index: 2; }
+    .badge { display: inline-flex; align-items: center; gap: 7px; background: rgba(10,16,20,.65); backdrop-filter: blur(8px); border: 1px solid var(--glass-line); border-radius: 999px; padding: 6px 13px; font-size: 12.5px; font-weight: 700; }
+    .sdot { width: 8px; height: 8px; border-radius: 50%; background: var(--teal); box-shadow: 0 0 10px var(--teal); }
+    .sdot.listen { background: var(--amber); box-shadow: 0 0 12px var(--amber); animation: pulse .85s infinite; }
+    .sdot.speak { background: var(--teal); box-shadow: 0 0 14px var(--teal); animation: pulse .55s infinite; }
+    .sdot.think { background: var(--slate); box-shadow: 0 0 12px var(--slate); animation: pulse .9s infinite; }
+    .sdot.celebrate { background: var(--green); box-shadow: 0 0 12px var(--green); }
+    .sdot.coach { background: var(--amber); }
+    @keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.45); opacity: .65; } }
+    .avatar-box { position: relative; width: 270px; height: 256px; display: grid; place-items: center; perspective: 700px; }
+    .holo-floor { position: absolute; bottom: 8px; width: 190px; height: 34px; border-radius: 50%; background: radial-gradient(ellipse, rgba(44,200,175,.36), transparent 72%); filter: blur(6px); }
+    svg.avatar3d { width: 256px; height: 248px; overflow: visible; filter: drop-shadow(0 18px 26px rgba(0,0,0,.45)); transition: transform .35s ease; }
+    .avatar3d .body-float { transform-origin: 120px 185px; animation: float3d 3.4s ease-in-out infinite; }
+    @keyframes float3d { 0%,100% { transform: translateY(0px); } 50% { transform: translateY(-4px); } }
+    .avatar3d.wave #arm-r { transform-origin: 162px 156px; animation: wave3d .55s ease-in-out infinite alternate; }
+    @keyframes wave3d { from { transform: rotate(-10deg); } to { transform: rotate(22deg); } }
+    .avatar3d.speak #mouth-inner { transform-origin: 120px 118px; animation: talk3d .24s ease-in-out infinite alternate; }
+    @keyframes talk3d { from { transform: scaleY(.32); } to { transform: scaleY(1.22); } }
+    .avatar3d.speak #head-grp { transform-origin: 120px 132px; animation: nod3d 1.4s ease-in-out infinite alternate; }
+    @keyframes nod3d { from { transform: rotate(-2.5deg) translateY(0); } to { transform: rotate(2.5deg) translateY(2px); } }
+    .avatar3d.speak #arm-l { transform-origin: 76px 158px; animation: talkL .95s ease-in-out infinite alternate; }
+    .avatar3d.speak #arm-r { transform-origin: 164px 158px; animation: talkR .88s ease-in-out infinite alternate; }
+    @keyframes talkL { from { transform: rotate(-8deg) translateY(2px); } to { transform: rotate(12deg) translateY(-7px); } }
+    @keyframes talkR { from { transform: rotate(12deg) translateY(-6px); } to { transform: rotate(-8deg) translateY(2px); } }
+    .avatar3d.listen #head-grp { transform-origin: 120px 132px; transform: rotate(-5.5deg) translateY(2px); transition: transform .35s ease; }
+    .avatar3d.think #head-grp { transform-origin: 120px 132px; transform: rotate(6.5deg); transition: transform .35s ease; }
+    .avatar3d.celebrate #arm-l, .avatar3d.celebrate #arm-r { transform-origin: 120px 158px; animation: cheer3d .45s ease-in-out infinite alternate; }
+    @keyframes cheer3d { from { transform: translateY(0); } to { transform: translateY(-9px); } }
+    .ring-outer { transform-origin: 120px 108px; animation: spinRing 9s linear infinite; }
+    @keyframes spinRing { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    .avatar3d.listen .ring-pulse { stroke: var(--amber); animation: rpulse 1s ease-in-out infinite; }
+    .avatar3d.speak .ring-pulse { stroke: var(--teal); animation: rpulse .65s ease-in-out infinite; }
+    .ring-pulse { transform-origin: 120px 108px; }
+    @keyframes rpulse { 0%,100% { transform: scale(1); opacity: .28; } 50% { transform: scale(1.07); opacity: .72; } }
+    .wave-bars { display: flex; gap: 4px; align-items: center; height: 22px; margin-top: 2px; }
+    .wbar { width: 4px; height: 6px; border-radius: 99px; background: var(--teal); opacity: .35; transition: .18s; }
+    .wave-bars.active .wbar { opacity: 1; animation: barBounce .55s ease-in-out infinite alternate; }
+    .wave-bars.listen .wbar { background: var(--amber); opacity: 1; animation: barBounce .42s ease-in-out infinite alternate; }
+    .wbar:nth-child(2) { animation-delay: .08s; } .wbar:nth-child(3) { animation-delay: .16s; }
+    .wbar:nth-child(4) { animation-delay: .24s; } .wbar:nth-child(5) { animation-delay: .32s; }
+    @keyframes barBounce { from { height: 6px; } to { height: 22px; } }
+    .caption { width: 100%; margin-top: 10px; background: rgba(10,16,20,.65); border: 1px solid var(--glass-line); border-radius: 20px; padding: 13px 15px; display: flex; align-items: center; gap: 10px; font-size: 16px; line-height: 1.48; }
     .caption span { flex: 1; }
-    .icon-btn { width: 40px; height: 40px; border-radius: 50%; border: none; background: var(--teal-soft); color: var(--teal); font-size: 17px; cursor: pointer; flex-shrink: 0; display: grid; place-items: center; }
-    .icon-btn.playing { background: var(--teal); color: #fff; }
+    .icon-btn { width: 38px; height: 38px; border-radius: 50%; border: none; background: rgba(44,200,175,.18); color: #8EF0DF; font-size: 16px; cursor: pointer; flex-shrink: 0; display: grid; place-items: center; }
+    .icon-btn.playing { background: var(--teal); color: #052620; }
     .user-echo { text-align: center; font-size: 13.5px; color: var(--muted); min-height: 18px; }
     .feedback { display: flex; flex-direction: column; gap: 8px; }
-    .fb-card { border-radius: 16px; padding: 11px 14px; font-size: 13.5px; line-height: 1.45; }
-    .fb-correct { background: var(--amber-soft); color: var(--amber-ink); border: 1px solid rgba(200,95,30,.24); }
-    .fb-tip { background: var(--slate-soft); color: var(--slate-ink); border: 1px solid rgba(59,91,146,.2); }
-    .fb-perfect { background: var(--green-soft); color: var(--green); font-weight: 700; display: inline-flex; align-self: center; padding: 6px 14px; border-radius: 999px; font-size: 13px; }
-    .fb-label { font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 3px; opacity: .88; }
+    .fb-card { border-radius: 16px; padding: 11px 14px; font-size: 13.5px; line-height: 1.46; }
+    .fb-correct { background: rgba(245,158,86,.14); color: #FFE1C2; border: 1px solid rgba(245,158,86,.32); }
+    .fb-tip { background: rgba(127,167,245,.13); color: #DCE8FF; border: 1px solid rgba(127,167,245,.28); }
+    .fb-perfect { background: rgba(74,222,128,.14); color: #86EFAC; font-weight: 700; display: inline-flex; align-self: center; padding: 6px 14px; border-radius: 999px; font-size: 12.5px; border: 1px solid rgba(74,222,128,.28); }
+    .fb-label { font-size: 10px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; margin-bottom: 3px; opacity: .85; }
     .quick-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
-    .quick { font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 7px 13px; cursor: pointer; }
+    .quick { font: inherit; font-size: 12.5px; border: 1px solid var(--glass-line); background: var(--glass); color: var(--ink); border-radius: 999px; padding: 7px 13px; cursor: pointer; }
     .transcript { display: none; flex-direction: column; gap: 10px; }
     .transcript.open { display: flex; }
-    .bubble { max-width: 85%; padding: 11px 14px; border-radius: 18px; font-size: 14.5px; line-height: 1.45; }
-    .bubble.user { align-self: flex-end; background: var(--teal); color: #fff; border-bottom-right-radius: 5px; }
-    .bubble.tutor { align-self: flex-start; background: var(--card); border: 1px solid var(--line); border-bottom-left-radius: 5px; }
-    .err { background: #FCE7E6; color: #601410; border-radius: 14px; padding: 10px 14px; font-size: 13.5px; display: none; }
-    .dock { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); box-shadow: 0 -6px 24px rgba(31,27,24,.06); padding: 10px 16px 14px; }
-    .dock-inner { max-width: 760px; margin: 0 auto; display: flex; align-items: center; gap: 10px; }
-    .dock input { flex: 1; font: inherit; font-size: 15px; border: 1px solid var(--line); border-radius: 999px; padding: 11px 16px; outline: none; background: var(--bg); color: var(--ink); }
+    .bubble { max-width: 84%; padding: 11px 14px; border-radius: 18px; font-size: 14.5px; line-height: 1.46; }
+    .bubble.user { align-self: flex-end; background: linear-gradient(135deg, #2CC8AF, #0F6B5E); color: #052620; font-weight: 600; border-bottom-right-radius: 5px; }
+    .bubble.tutor { align-self: flex-start; background: var(--glass); border: 1px solid var(--glass-line); border-bottom-left-radius: 5px; }
+    .err { background: rgba(239,68,68,.18); border: 1px solid rgba(239,68,68,.35); color: #FECACA; border-radius: 14px; padding: 10px 14px; font-size: 13.5px; display: none; }
+    .dock { position: fixed; left: 0; right: 0; bottom: 0; background: rgba(11,18,22,.9); backdrop-filter: blur(16px); border-top: 1px solid var(--glass-line); padding: 12px 16px 14px; }
+    .dock-inner { max-width: 820px; margin: 0 auto; display: flex; align-items: center; gap: 10px; }
+    .dock input { flex: 1; font: inherit; font-size: 14.5px; border: 1px solid var(--glass-line); border-radius: 999px; padding: 12px 16px; outline: none; background: rgba(255,255,255,.06); color: var(--ink); }
     .dock input:focus { border-color: var(--teal); }
-    .mic-btn { width: 52px; height: 52px; border-radius: 50%; border: none; background: var(--teal); color: #fff; font-size: 21px; cursor: pointer; flex-shrink: 0; box-shadow: 0 6px 16px rgba(15,107,94,.28); }
-    .mic-btn.listening { background: var(--amber); animation: pulse 1s infinite; }
-    .send-btn { border: none; background: var(--teal); color: #fff; border-radius: 999px; padding: 11px 16px; font-weight: 700; font-size: 14px; cursor: pointer; }
-    .send-btn:disabled, .mic-btn:disabled { opacity: .5; cursor: not-allowed; }
-    .status-line { max-width: 760px; margin: 6px auto 0; font-size: 12px; color: var(--muted); text-align: center; }
+    .call-btn {
+      width: 56px; height: 56px; border-radius: 50%; border: none; cursor: pointer; flex-shrink: 0;
+      background: linear-gradient(135deg, #2CC8AF, #0F6B5E); color: #052620; font-size: 22px;
+      box-shadow: 0 10px 26px rgba(44,200,175,.35); transition: .2s;
+    }
+    .call-btn.listening { background: linear-gradient(135deg, #F8B16F, #D96B27); color: #fff; box-shadow: 0 10px 28px rgba(217,107,39,.48); animation: pulse 1s infinite; }
+    .send-btn { border: none; background: rgba(44,200,175,.2); color: #9CF3E4; border: 1px solid rgba(44,200,175,.38); border-radius: 999px; padding: 11px 16px; font-weight: 700; font-size: 13.5px; cursor: pointer; }
+    .send-btn:disabled, .call-btn:disabled { opacity: .45; cursor: not-allowed; }
+    .status-line { max-width: 820px; margin: 6px auto 0; font-size: 12px; color: var(--muted); text-align: center; }
   </style>
 </head>
 <body>
   <header>
     <div class="topbar">
-      <div class="brand"><div class="logo">SE</div>Salya-English-tutor</div>
+      <div class="brand">
+        <div class="brand-dot">SE</div>
+        <span>Salya-English-tutor</span>
+        ${statusPill}
+      </div>
       <div class="controls">
-        <select id="langSelect" aria-label="Native language">
+        <select id="langSelect" aria-label="Tip language">
+          <option value="english">English (Fluency)</option>
           <option value="telugu">Telugu (తెలుగు)</option>
           <option value="hindi">Hindi (हिन्दी)</option>
           <option value="tamil">Tamil (தமிழ்)</option>
@@ -326,9 +407,9 @@ function renderWebApp(configured, providerLabel) {
           <option value="german">German (Deutsch)</option>
           <option value="french">French (Français)</option>
           <option value="japanese">Japanese (日本語)</option>
-          <option value="english">English (Fluency)</option>
         </select>
-        <button class="pill" id="accentBtn" title="Switch voice accent">en-US</button>
+        <button class="pill on" id="autoCallBtn" title="Auto-listen after tutor finishes speaking">Live Flow: ON</button>
+        <button class="pill" id="accentBtn">en-US</button>
         <button class="pill" id="viewBtn">Chat</button>
         <button class="pill" id="resetBtn" title="Restart">↺</button>
       </div>
@@ -341,15 +422,25 @@ function renderWebApp(configured, providerLabel) {
 
     <div id="stageWrap" style="display:flex;flex-direction:column;gap:12px;">
       <section class="stage">
-        <button class="swap" id="swapBtn">Switch to Arjun</button>
-        <div class="stage-badge"><span class="dot" id="stateDot"></span><span id="stateText">Salya · Waving hello</span></div>
-        <svg class="avatar wave" id="avatarSvg" viewBox="0 0 240 220" aria-label="Virtual AI Tutor"></svg>
-      </section>
+        <div class="stage-top">
+          <div class="badge"><span class="sdot" id="stateDot"></span><span id="stateText">Salya · Ready</span></div>
+          <button class="pill" id="swapBtn">Switch to Arjun</button>
+        </div>
 
-      <div class="caption">
-        <span id="captionText"></span>
-        <button class="icon-btn" id="replayBtn" aria-label="Replay voice">🔊</button>
-      </div>
+        <div class="avatar-box">
+          <div class="holo-floor" id="holoFloor"></div>
+          <svg class="avatar3d wave" id="avatarSvg" viewBox="0 0 240 230" aria-label="3D Virtual AI Tutor"></svg>
+        </div>
+
+        <div class="wave-bars" id="waveBars">
+          <div class="wbar"></div><div class="wbar"></div><div class="wbar"></div><div class="wbar"></div><div class="wbar"></div>
+        </div>
+
+        <div class="caption">
+          <span id="captionText"></span>
+          <button class="icon-btn" id="replayBtn" aria-label="Replay voice">🔊</button>
+        </div>
+      </section>
 
       <div class="user-echo" id="userEcho"></div>
       <div class="feedback" id="feedbackBox"></div>
@@ -362,30 +453,32 @@ function renderWebApp(configured, providerLabel) {
 
   <div class="dock">
     <div class="dock-inner">
-      <button class="mic-btn" id="micBtn" aria-label="Speak">🎤</button>
-      <input id="textInput" type="text" placeholder="Tap mic to speak, or type in English…" autocomplete="off" />
+      <button class="call-btn" id="micBtn" aria-label="Talk to tutor">🎤</button>
+      <input id="textInput" type="text" placeholder="Just speak naturally — or type a message…" autocomplete="off" />
       <button class="send-btn" id="sendBtn">Send</button>
     </div>
-    <div class="status-line" id="statusLine">Tap the mic to speak in English — replies are read aloud automatically.</div>
+    <div class="status-line" id="statusLine">Live Flow ON: Tap mic once to start a natural hands-free conversation.</div>
   </div>
 
 <script>
 (() => {
   const SCENARIOS = [
-    { id: "free_talk", title: "Free Talk", starter: "Hey! Great to chat with you today. What is something fun or interesting that happened to you recently?", quick: ["I watched a good movie yesterday.", "I want to talk about my weekend.", "Ask me an interesting question."] },
-    { id: "job_interview", title: "Job Interview", starter: "Welcome, and thanks for joining today's interview! To start us off, could you tell me a little bit about yourself?", quick: ["I am a software engineer with two years experience.", "My biggest strength is solving problems calmly."] },
-    { id: "ordering_food", title: "Ordering Food", starter: "Hi there, welcome in! Are you ready to order, or would you like to hear today's specials?", quick: ["Can I have one cappuccino please?", "What vegetarian dishes do you recommend?"] },
-    { id: "office_talk", title: "Office Small Talk", starter: "Morning! Grab your coffee. How is your week looking so far?", quick: ["This week is pretty busy for me.", "Did you have a nice weekend?"] },
-    { id: "daily_routine", title: "Daily Routine", starter: "Let's practice talking about your day! What time do you usually wake up in the morning?", quick: ["I wake up at seven and make tea.", "After work I like to go for a walk."] },
+    { id: "free_talk", title: "Free Talk", starter: "Hey! So good to talk with you. How's your day going so far?", quick: ["My day is going really well!", "I just finished work.", "Tell me something fun."] },
+    { id: "job_interview", title: "Job Interview", starter: "Hi, welcome in! Relax and make yourself comfortable—what kind of work excites you the most right now?", quick: ["I enjoy solving real-world problems with code.", "I love working with collaborative teams."] },
+    { id: "ordering_food", title: "Ordering Food", starter: "Hey, welcome to the cafe! What are you craving today—coffee, tea, or something to eat?", quick: ["Can I get a hot cappuccino, please?", "What's your favorite snack here?"] },
+    { id: "office_talk", title: "Office Small Talk", starter: "Morning! Coffee first, right? Are you feeling ready for today's meetings?", quick: ["Definitely coffee first!", "Today looks pretty busy for me."] },
+    { id: "daily_routine", title: "Daily Routine", starter: "I love talking about daily habits! Are you an early bird or more of a night owl?", quick: ["I wake up at seven and make tea.", "I am definitely a night owl."] },
   ];
-
   const LANG_NAMES = { telugu: "Telugu", hindi: "Hindi", tamil: "Tamil", kannada: "Kannada", malayalam: "Malayalam", spanish: "Spanish", arabic: "Arabic", german: "German", french: "French", japanese: "Japanese", english: "English" };
 
   let scenario = SCENARIOS[0];
-  let tutor = "Salya"; // "Salya" | "Arjun"
-  let accent = "en-US";
+  let tutor = localStorage.getItem("salya_tutor") || "Salya";
+  let accent = localStorage.getItem("salya_accent") || "en-US";
+  let savedLang = localStorage.getItem("salya_lang") || "english";
+  let liveFlow = true;
+  let sessionActive = false;
   let stageView = true;
-  let history = []; // { role, text, corrected?, tip?, perfect? }
+  let history = [];
   let gesture = "wave";
   let busy = false;
   let listening = false;
@@ -393,113 +486,111 @@ function renderWebApp(configured, providerLabel) {
   let recognizer = null;
 
   const $ = (id) => document.getElementById(id);
+  $("langSelect").value = LANG_NAMES[savedLang] ? savedLang : "english";
+  $("accentBtn").textContent = accent;
 
   function renderAvatar() {
     const isMale = tutor === "Arjun";
-    const jacket = isMale ? "#233754" : "#0F6B5E";
-    const shade = isMale ? "#18283F" : "#0A4F45";
-    const skin = isMale ? "#E9BA96" : "#F3C6A5";
-    const skinSh = isMale ? "#D29E79" : "#E0AC86";
-    const hair = isMale ? "#201C1B" : "#2B211E";
+    const glow = gesture === "listen" ? "#F59E56" : gesture === "think" ? "#7FA7F5" : gesture === "celebrate" ? "#4ADE80" : isMale ? "#5C8EF5" : "#2CC8AF";
 
-    const backHair = isMale ? "" : \`<ellipse cx="120" cy="96" rx="46" ry="50" fill="\${hair}"/>\`;
+    const skinGrad = isMale
+      ? '<radialGradient id="skinG" cx="38%" cy="32%" r="72%"><stop offset="0%" stop-color="#F6CEAC"/><stop offset="60%" stop-color="#DFA982"/><stop offset="100%" stop-color="#B97D56"/></radialGradient>'
+      : '<radialGradient id="skinG" cx="38%" cy="30%" r="72%"><stop offset="0%" stop-color="#FFE0C6"/><stop offset="58%" stop-color="#F0BA95"/><stop offset="100%" stop-color="#C88D68"/></radialGradient>';
+
+    const jacketGrad = isMale
+      ? '<linearGradient id="suitG" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#35527A"/><stop offset="50%" stop-color="#1E314D"/><stop offset="100%" stop-color="#0E1826"/></linearGradient>'
+      : '<linearGradient id="suitG" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#22A08D"/><stop offset="52%" stop-color="#0F6B5E"/><stop offset="100%" stop-color="#063B34"/></linearGradient>';
+
+    const hairGrad = '<radialGradient id="hairG" cx="35%" cy="22%" r="78%"><stop offset="0%" stop-color="#51423C"/><stop offset="52%" stop-color="#261D1A"/><stop offset="100%" stop-color="#100C0B"/></radialGradient>';
+    const rimGrad = '<linearGradient id="rimG" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="' + glow + '" stop-opacity=".85"/><stop offset="100%" stop-color="' + glow + '" stop-opacity="0"/></linearGradient>';
+
+    const backHair = isMale ? "" : '<ellipse cx="120" cy="96" rx="48" ry="52" fill="url(#hairG)"/>';
     const torsoInner = isMale
-      ? \`<path d="M102 146 L138 146 L120 198 Z" fill="#FBF8F3"/>
-         <path d="M115 154 L125 154 L127 194 L120 201 L113 194 Z" fill="#0F6B5E"/>
-         <path d="M102 146 L89 164 L120 201 Z" fill="\${shade}"/>
-         <path d="M138 146 L151 164 L120 201 Z" fill="\${shade}"/>
-         <line x1="146" y1="184" x2="160" y2="184" stroke="#F4A261" stroke-width="3.5" stroke-linecap="round"/>\`
-      : \`<path d="M103 146 Q120 176 137 146 L145 151 Q120 189 95 151 Z" fill="\${shade}"/>
-         <path d="M103 146 Q120 172 137 146 Z" fill="#FBF8F3"/>\`;
-    const face = isMale
-      ? \`<rect x="85" y="61" width="70" height="74" rx="30" fill="\${skin}"/>\`
-      : \`<ellipse cx="120" cy="98" rx="36" ry="39" fill="\${skin}"/>\`;
+      ? '<path d="M101 146 L139 146 L120 202 Z" fill="#F4F7F6"/><path d="M115 154 L125 154 L128 197 L120 204 L112 197 Z" fill="#18917F"/><path d="M101 146 L86 167 L120 204 Z" fill="#132033"/><path d="M139 146 L154 167 L120 204 Z" fill="#132033"/><line x1="147" y1="184" x2="163" y2="184" stroke="#F4A261" stroke-width="3.2" stroke-linecap="round"/>'
+      : '<path d="M102 146 Q120 179 138 146 L147 152 Q120 192 93 152 Z" fill="#08443C"/><path d="M102 146 Q120 174 138 146 Z" fill="#FBF8F3"/>';
+
+    const faceShape = isMale
+      ? '<rect x="83" y="59" width="74" height="78" rx="33" fill="url(#skinG)" stroke="url(#rimG)" stroke-width="1.8"/>'
+      : '<ellipse cx="120" cy="98" rx="37" ry="41" fill="url(#skinG)" stroke="url(#rimG)" stroke-width="1.8"/>';
+
     const topHair = isMale
-      ? \`<path d="M84 90 C81 58 106 47 139 51 C156 54 159 72 156 90 L150 83 C141 66 112 64 90 79 Z" fill="\${hair}"/>\`
-      : \`<path d="M82 92 C78 52 128 45 156 72 C161 84 158 93 153 89 C140 69 108 66 87 86 Z" fill="\${hair}"/>
-         <rect x="141" y="68" width="12" height="5" rx="2.5" transform="rotate(-18 147 70)" fill="#F4A261"/>\`;
+      ? '<path d="M82 90 C78 52 106 42 141 48 C158 51 162 72 158 91 L151 82 C142 63 111 60 88 78 Z" fill="url(#hairG)"/><path d="M96 58 Q120 49 144 58" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="4" stroke-linecap="round"/>'
+      : '<path d="M80 92 C76 48 128 40 158 70 C164 84 160 95 154 90 C140 66 106 62 86 85 Z" fill="url(#hairG)"/><path d="M96 58 Q122 48 146 66" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="4" stroke-linecap="round"/><rect x="142" y="68" width="14" height="5.5" rx="2.7" transform="rotate(-18 149 70)" fill="#F4A261"/>';
+
     const glasses = isMale
-      ? \`<rect x="94" y="86" width="23" height="17" rx="5" fill="none" stroke="#2E2A28" stroke-width="2.6"/>
-         <rect x="123" y="86" width="23" height="17" rx="5" fill="none" stroke="#2E2A28" stroke-width="2.6"/>
-         <line x1="117" y1="94" x2="123" y2="94" stroke="#2E2A28" stroke-width="2.6"/>\`
+      ? '<rect x="92" y="84" width="25" height="19" rx="6" fill="rgba(255,255,255,.06)" stroke="#1C2530" stroke-width="2.6"/><rect x="123" y="84" width="25" height="19" rx="6" fill="rgba(255,255,255,.06)" stroke="#1C2530" stroke-width="2.6"/><line x1="117" y1="93" x2="123" y2="93" stroke="#1C2530" stroke-width="2.6"/><line x1="96" y1="88" x2="104" y2="88" stroke="rgba(255,255,255,.4)" stroke-width="1.6" stroke-linecap="round"/>'
       : "";
 
-    let mouth = \`<path d="M108 115 Q120 125 132 115" fill="none" stroke="#9C4A42" stroke-width="3.2" stroke-linecap="round"/>\`;
-    if (gesture === "speak") {
-      mouth = \`<ellipse id="mouth-talk" cx="120" cy="117" rx="10" ry="7" fill="#7D2E2E"/>\`;
-    } else if (gesture === "celebrate" || gesture === "wave") {
-      mouth = \`<path d="M106 114 Q120 130 134 114 Z" fill="#7D2E2E"/><line x1="110" y1="115" x2="130" y2="115" stroke="#fff" stroke-width="3" stroke-linecap="round"/>\`;
-    } else if (gesture === "think") {
-      mouth = \`<line x1="113" y1="118" x2="128" y2="116" stroke="#9C4A42" stroke-width="3" stroke-linecap="round"/>\`;
-    }
-
+    const eyeY = gesture === "think" ? 90 : 94;
     const eyes = gesture === "celebrate"
-      ? \`<path d="M100 96 Q106 88 112 96" fill="none" stroke="#231B18" stroke-width="3.5" stroke-linecap="round"/>
-         <path d="M128 96 Q134 88 140 96" fill="none" stroke="#231B18" stroke-width="3.5" stroke-linecap="round"/>\`
-      : \`<circle cx="106" cy="\${gesture === "think" ? 91 : 94}" r="4.6" fill="#231B18"/>
-         <circle cx="134" cy="\${gesture === "think" ? 91 : 94}" r="4.6" fill="#231B18"/>
-         <circle cx="107.6" cy="\${gesture === "think" ? 89.4 : 92.4}" r="1.5" fill="#fff"/>
-         <circle cx="135.6" cy="\${gesture === "think" ? 89.4 : 92.4}" r="1.5" fill="#fff"/>\`;
+      ? '<path d="M98 96 Q106 86 114 96" fill="none" stroke="#1E1715" stroke-width="3.6" stroke-linecap="round"/><path d="M126 96 Q134 86 142 96" fill="none" stroke="#1E1715" stroke-width="3.6" stroke-linecap="round"/>'
+      : '<ellipse cx="105" cy="' + eyeY + '" rx="6.5" ry="7.2" fill="#FFFFFF"/><ellipse cx="135" cy="' + eyeY + '" rx="6.5" ry="7.2" fill="#FFFFFF"/><circle cx="105" cy="' + eyeY + '" r="4.5" fill="#2A1E1A"/><circle cx="135" cy="' + eyeY + '" r="4.5" fill="#2A1E1A"/><circle cx="105" cy="' + eyeY + '" r="2.2" fill="#0D0908"/><circle cx="135" cy="' + eyeY + '" r="2.2" fill="#0D0908"/><circle cx="106.8" cy="' + (eyeY - 2) + '" r="1.7" fill="#FFF"/><circle cx="136.8" cy="' + (eyeY - 2) + '" r="1.7" fill="#FFF"/>';
+
+    const browLift = gesture === "listen" || gesture === "celebrate" ? -3 : gesture === "speak" ? -1.5 : 0;
+    const brows = '<path d="M96 ' + (81 + browLift) + ' Q105 ' + (77 + browLift) + ' 113 ' + (81 + browLift) + '" fill="none" stroke="#241B18" stroke-width="' + (isMale ? 3.2 : 2.5) + '" stroke-linecap="round"/><path d="M127 ' + (81 + browLift - (gesture === "think" ? 3 : 0)) + ' Q135 ' + (77 + browLift - (gesture === "think" ? 3 : 0)) + ' 144 ' + (81 + browLift - (gesture === "think" ? 2 : 0)) + '" fill="none" stroke="#241B18" stroke-width="' + (isMale ? 3.2 : 2.5) + '" stroke-linecap="round"/>';
+
+    let mouth = '<path d="M107 116 Q120 127 133 116" fill="none" stroke="#9B453F" stroke-width="3.2" stroke-linecap="round"/>';
+    if (gesture === "speak") {
+      mouth = '<g id="mouth-inner"><ellipse cx="120" cy="118" rx="11" ry="7.5" fill="#6D2325"/><rect x="112" y="112.5" width="16" height="4" rx="2" fill="#FFFFFF"/><ellipse cx="120" cy="121.5" rx="6.5" ry="3.4" fill="#D96B6B"/></g>';
+    } else if (gesture === "celebrate" || gesture === "wave") {
+      mouth = '<path d="M105 115 Q120 132 135 115 Z" fill="#6D2325"/><path d="M109 116 L131 116" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round"/>';
+    } else if (gesture === "think") {
+      mouth = '<path d="M112 119 Q121 117 129 115" fill="none" stroke="#9B453F" stroke-width="3" stroke-linecap="round"/>';
+    }
 
     let arms = "";
     if (gesture === "wave") {
-      arms = \`<g id="arm-wave"><path d="M164 156 Q188 144 184 98" fill="none" stroke="\${jacket}" stroke-width="17" stroke-linecap="round"/>
-        <circle cx="184" cy="92" r="10" fill="\${skin}"/></g>\`;
+      arms = '<g id="arm-r"><path d="M164 156 Q190 144 186 98" fill="none" stroke="url(#suitG)" stroke-width="18" stroke-linecap="round"/><circle cx="186" cy="91" r="10.5" fill="url(#skinG)"/></g>';
     } else if (gesture === "listen") {
-      arms = \`<path d="M164 156 Q186 146 164 110" fill="none" stroke="\${jacket}" stroke-width="17" stroke-linecap="round"/>
-        <circle cx="163" cy="106" r="10" fill="\${skin}"/>\`;
+      arms = '<path d="M164 156 Q188 146 165 109" fill="none" stroke="url(#suitG)" stroke-width="18" stroke-linecap="round"/><circle cx="164" cy="105" r="10.5" fill="url(#skinG)"/>';
     } else if (gesture === "think") {
-      arms = \`<path d="M164 162 Q164 150 132 135" fill="none" stroke="\${jacket}" stroke-width="17" stroke-linecap="round"/>
-        <ellipse cx="130" cy="133" rx="10" ry="7" fill="\${skin}"/>
-        <circle cx="168" cy="64" r="4" fill="#3B5B92" opacity=".5"/>
-        <circle cx="181" cy="52" r="6" fill="#3B5B92" opacity=".75"/>\`;
+      arms = '<path d="M165 162 Q165 148 132 136" fill="none" stroke="url(#suitG)" stroke-width="18" stroke-linecap="round"/><ellipse cx="131" cy="134" rx="10.5" ry="7.5" fill="url(#skinG)"/><circle cx="172" cy="64" r="4.5" fill="#7FA7F5" opacity=".55"/><circle cx="186" cy="50" r="6.8" fill="#7FA7F5" opacity=".82"/>';
     } else if (gesture === "speak") {
-      arms = \`<g id="arm-speak-l"><path d="M74 158 Q56 174 58 142" fill="none" stroke="\${jacket}" stroke-width="16" stroke-linecap="round"/><circle cx="58" cy="138" r="9.5" fill="\${skin}"/></g>
-              <g id="arm-speak-r"><path d="M166 158 Q184 174 182 142" fill="none" stroke="\${jacket}" stroke-width="16" stroke-linecap="round"/><circle cx="182" cy="138" r="9.5" fill="\${skin}"/></g>\`;
+      arms = '<g id="arm-l"><path d="M74 158 Q54 174 56 142" fill="none" stroke="url(#suitG)" stroke-width="17" stroke-linecap="round"/><circle cx="56" cy="137" r="10" fill="url(#skinG)"/></g><g id="arm-r"><path d="M166 158 Q186 174 184 142" fill="none" stroke="url(#suitG)" stroke-width="17" stroke-linecap="round"/><circle cx="184" cy="137" r="10" fill="url(#skinG)"/></g>';
     } else if (gesture === "celebrate") {
-      arms = \`<g id="arm-speak-l"><path d="M74 156 Q52 132 60 88" fill="none" stroke="\${jacket}" stroke-width="16" stroke-linecap="round"/><circle cx="60" cy="84" r="9.5" fill="\${skin}"/></g>
-              <g id="arm-speak-r"><path d="M166 156 Q188 132 180 88" fill="none" stroke="\${jacket}" stroke-width="16" stroke-linecap="round"/><circle cx="180" cy="84" r="9.5" fill="\${skin}"/></g>
-              <text x="36" y="72" font-size="18">✨</text><text x="188" y="68" font-size="18">✨</text>\`;
+      arms = '<g id="arm-l"><path d="M74 156 Q50 130 58 86" fill="none" stroke="url(#suitG)" stroke-width="17" stroke-linecap="round"/><circle cx="58" cy="82" r="10" fill="url(#skinG)"/></g><g id="arm-r"><path d="M166 156 Q190 130 182 86" fill="none" stroke="url(#suitG)" stroke-width="17" stroke-linecap="round"/><circle cx="182" cy="82" r="10" fill="url(#skinG)"/></g><circle cx="42" cy="64" r="5" fill="#4ADE80"/><circle cx="198" cy="62" r="5" fill="#F4A261"/><circle cx="190" cy="116" r="3.5" fill="#2CC8AF"/>';
     } else if (gesture === "coach") {
-      arms = \`<path d="M166 158 Q188 146 182 114" fill="none" stroke="\${jacket}" stroke-width="16" stroke-linecap="round"/>
-        <circle cx="182" cy="109" r="9" fill="\${skin}"/>
-        <line x1="182" y1="103" x2="182" y2="88" stroke="\${skin}" stroke-width="5.5" stroke-linecap="round"/>
-        <circle cx="182" cy="83" r="6" fill="#F4A261" opacity=".45"/>\`;
+      arms = '<path d="M166 158 Q188 146 183 114" fill="none" stroke="url(#suitG)" stroke-width="17" stroke-linecap="round"/><circle cx="183" cy="109" r="9.5" fill="url(#skinG)"/><line x1="183" y1="102" x2="183" y2="85" stroke="#F0BA95" stroke-width="5.5" stroke-linecap="round"/><circle cx="183" cy="80" r="7" fill="#F4A261" opacity=".48"/>';
     }
 
     const svg = $("avatarSvg");
-    svg.setAttribute("class", "avatar " + gesture);
-    svg.innerHTML = \`
-      <circle class="aura" cx="120" cy="106" r="88" fill="none" stroke="\${jacket}" stroke-opacity=".2" stroke-width="3"/>
-      <circle cx="120" cy="108" r="82" fill="\${jacket}" fill-opacity=".09"/>
-      <g class="breath">
-        \${backHair}
-        <path d="M62 216 C62 168 78 148 104 146 L136 146 C162 148 178 168 178 216 Z" fill="\${jacket}"/>
-        \${torsoInner}
-        <rect x="108" y="128" width="24" height="24" rx="10" fill="\${skinSh}"/>
-        <circle cx="84" cy="99" r="9" fill="\${skinSh}"/>
-        <circle cx="156" cy="99" r="9" fill="\${skinSh}"/>
-        \${face}
-        <ellipse cx="94" cy="107" rx="7" ry="4" fill="#EA8E7A" opacity="\${isMale ? .16 : .28}"/>
-        <ellipse cx="146" cy="107" rx="7" ry="4" fill="#EA8E7A" opacity="\${isMale ? .16 : .28}"/>
-        \${topHair}
-        <circle cx="84" cy="104" r="4" fill="#1F1B18"/>
-        <path d="M85 106 Q90 119 104 120" fill="none" stroke="#2D2723" stroke-width="2.2" stroke-linecap="round"/>
-        <circle cx="105" cy="120" r="2.6" fill="\${gesture === "speak" ? "#5ED4BF" : "#F4A261"}"/>
-        \${eyes}
-        \${glasses}
-        \${mouth}
-        \${arms}
-      </g>\`;
+    svg.setAttribute("class", "avatar3d " + gesture);
+    svg.innerHTML =
+      '<defs>' + skinGrad + jacketGrad + hairGrad + rimGrad + '</defs>' +
+      '<circle class="ring-outer" cx="120" cy="108" r="98" fill="none" stroke="' + glow + '" stroke-opacity=".22" stroke-width="1.5" stroke-dasharray="14 10"/>' +
+      '<circle class="ring-pulse" cx="120" cy="108" r="88" fill="none" stroke="' + glow + '" stroke-opacity=".35" stroke-width="2.6"/>' +
+      '<circle cx="120" cy="108" r="78" fill="' + glow + '" fill-opacity=".09"/>' +
+      '<g class="body-float">' +
+        backHair +
+        '<path d="M58 218 C58 168 77 147 104 146 L136 146 C163 147 182 168 182 218 Z" fill="url(#suitG)" stroke="rgba(255,255,255,.14)" stroke-width="1.4"/>' +
+        torsoInner +
+        '<rect x="108" y="128" width="24" height="24" rx="10" fill="#B97D56"/>' +
+        '<g id="head-grp">' +
+          '<circle cx="82" cy="99" r="9.5" fill="#C88D68"/>' +
+          '<circle cx="158" cy="99" r="9.5" fill="#C88D68"/>' +
+          faceShape +
+          '<ellipse cx="95" cy="108" rx="8" ry="4.5" fill="#EA8E7A" opacity="' + (isMale ? ".16" : ".30") + '"/>' +
+          '<ellipse cx="145" cy="108" rx="8" ry="4.5" fill="#EA8E7A" opacity="' + (isMale ? ".16" : ".30") + '"/>' +
+          '<path d="M116 104 Q120 110 124 104" fill="none" stroke="rgba(140,80,50,.38)" stroke-width="2" stroke-linecap="round"/>' +
+          '<ellipse cx="105" cy="70" rx="14" ry="5.5" fill="rgba(255,255,255,.18)"/>' +
+          topHair +
+          '<circle cx="82" cy="104" r="4.2" fill="#101417" stroke="' + glow + '" stroke-width="1.2"/>' +
+          '<path d="M84 107 Q92 121 105 121" fill="none" stroke="#1E252A" stroke-width="2.2" stroke-linecap="round"/>' +
+          '<circle cx="106" cy="121" r="2.8" fill="' + glow + '"/>' +
+          brows + eyes + glasses + mouth +
+        '</g>' +
+        arms +
+      '</g>';
 
     const labels = {
-      idle: "Ready when you are", wave: "Waving hello", listen: "Listening closely…",
-      think: "Thinking carefully…", speak: "Speaking…", celebrate: "Great phrasing!", coach: "Quick coaching tip",
+      idle: "Ready to talk", wave: "Waving hello", listen: "Listening to you…",
+      think: "Thinking…", speak: "Speaking…", celebrate: "Sounds super natural!", coach: "Quick phrasing tip",
     };
-    const dotCls = { idle: "", wave: "", listen: "listen", think: "think", speak: "speak", celebrate: "good", coach: "coach" };
     $("stateText").textContent = tutor + " · " + (labels[gesture] || "Ready");
-    $("stateDot").className = "dot " + (dotCls[gesture] || "");
+    $("stateDot").className = "sdot " + (gesture === "idle" || gesture === "wave" ? "" : gesture);
     $("swapBtn").textContent = tutor === "Salya" ? "Switch to Arjun" : "Switch to Salya";
+    $("holoFloor").style.background = "radial-gradient(ellipse, " + glow + "55, transparent 72%)";
+    $("waveBars").className = "wave-bars" + (gesture === "speak" ? " active" : gesture === "listen" ? " listen" : "");
   }
 
   function renderScenarios() {
@@ -521,29 +612,20 @@ function renderWebApp(configured, providerLabel) {
     if (latestTutor.corrected) {
       const card = document.createElement("div");
       card.className = "fb-card fb-correct";
-      const lbl = document.createElement("div");
-      lbl.className = "fb-label";
-      lbl.textContent = "Better phrasing";
-      const txt = document.createElement("div");
-      txt.textContent = latestTutor.corrected;
-      card.append(lbl, txt);
-      box.appendChild(card);
+      const lbl = document.createElement("div"); lbl.className = "fb-label"; lbl.textContent = "More natural way to say it";
+      const txt = document.createElement("div"); txt.textContent = latestTutor.corrected;
+      card.append(lbl, txt); box.appendChild(card);
     } else if (latestTutor.perfect) {
       const p = document.createElement("div");
-      p.className = "fb-perfect";
-      p.textContent = "✓ Natural & accurate";
+      p.className = "fb-perfect"; p.textContent = "✓ Sounded super natural!";
       box.appendChild(p);
     }
     if (latestTutor.tip) {
       const card = document.createElement("div");
       card.className = "fb-card fb-tip";
-      const lbl = document.createElement("div");
-      lbl.className = "fb-label";
-      lbl.textContent = "Tip in " + (LANG_NAMES[$("langSelect").value] || "Native");
-      const txt = document.createElement("div");
-      txt.textContent = latestTutor.tip;
-      card.append(lbl, txt);
-      box.appendChild(card);
+      const lbl = document.createElement("div"); lbl.className = "fb-label"; lbl.textContent = "Tip in " + (LANG_NAMES[$("langSelect").value] || "English");
+      const txt = document.createElement("div"); txt.textContent = latestTutor.tip;
+      card.append(lbl, txt); box.appendChild(card);
     }
   }
 
@@ -556,18 +638,10 @@ function renderWebApp(configured, providerLabel) {
       b.textContent = m.text;
       wrap.appendChild(b);
       if (m.corrected) {
-        const c = document.createElement("div");
-        c.className = "fb-card fb-correct";
-        c.style.maxWidth = "85%";
-        c.textContent = "Better: " + m.corrected;
-        wrap.appendChild(c);
+        const c = document.createElement("div"); c.className = "fb-card fb-correct"; c.style.maxWidth = "84%"; c.textContent = "Better: " + m.corrected; wrap.appendChild(c);
       }
       if (m.tip) {
-        const t = document.createElement("div");
-        t.className = "fb-card fb-tip";
-        t.style.maxWidth = "85%";
-        t.textContent = m.tip;
-        wrap.appendChild(t);
+        const t = document.createElement("div"); t.className = "fb-card fb-tip"; t.style.maxWidth = "84%"; t.textContent = m.tip; wrap.appendChild(t);
       }
     });
   }
@@ -578,33 +652,72 @@ function renderWebApp(configured, providerLabel) {
     if (history.length !== 1) return;
     scenario.quick.forEach((q) => {
       const b = document.createElement("button");
-      b.className = "quick";
-      b.textContent = q;
+      b.className = "quick"; b.textContent = q;
       b.onclick = () => sendMessage(q);
       qr.appendChild(b);
     });
   }
 
-  function speakText(text) {
+  function pickNaturalVoice() {
+    const voices = window.speechSynthesis?.getVoices?.() || [];
+    const wantMale = tutor === "Arjun";
+    const matchLang = voices.filter((v) => v.lang.toLowerCase().startsWith(accent.toLowerCase().slice(0, 2)));
+    const pool = matchLang.filter((v) => v.lang.toLowerCase() === accent.toLowerCase()).concat(matchLang);
+    const ranked = pool.sort((a, b) => {
+      const score = (v) => {
+        const n = v.name.toLowerCase();
+        let s = 0;
+        if (n.includes("natural") || n.includes("neural") || n.includes("google")) s += 5;
+        if (wantMale && /(male|daniel|rishi|aaron|alex|david|guy|prabhat|madhur)/i.test(n) && !/female/i.test(n)) s += 4;
+        if (!wantMale && /(female|samantha|karen|neerja|aria|ava|jenny|zira|swara)/i.test(n)) s += 4;
+        return s;
+      };
+      return score(b) - score(a);
+    });
+    return ranked[0] || null;
+  }
+
+  function sanitizeForSpeech(text) {
+    let s = (text || "").replace(/\\x60\\x60\\x60json|\\x60\\x60\\x60/gi, "");
+    const replyMatches = [...s.matchAll(/["']?reply["']?\\s*:\\s*/gi)];
+    if (replyMatches.length > 0) {
+      const last = replyMatches[replyMatches.length - 1];
+      s = s.slice(last.index + last[0].length);
+    }
+    return s
+      .replace(/["']?corrected["']?\\s*:[\\s\\S]*$/i, "")
+      .replace(/["']?tip["']?\\s*:[\\s\\S]*$/i, "")
+      .replace(/[{}]/g, "")
+      .trim();
+  }
+
+  function speakText(rawText) {
+    const text = sanitizeForSpeech(rawText);
     if (!("speechSynthesis" in window) || !text) return;
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
+    const bestVoice = pickNaturalVoice();
+    if (bestVoice) u.voice = bestVoice;
     u.lang = accent;
-    u.rate = 0.96;
-    u.pitch = tutor === "Arjun" ? 0.88 : 1.05;
+    u.rate = 0.98;
+    u.pitch = tutor === "Arjun" ? 0.9 : 1.06;
     u.onstart = () => {
       speaking = true;
-      $("replayBtn").classList.add("playing");
-      $("replayBtn").textContent = "■";
+      $("replayBtn").classList.add("playing"); $("replayBtn").textContent = "■";
       if (!listening && !busy) { gesture = "speak"; renderAvatar(); }
     };
     u.onend = u.onerror = () => {
       speaking = false;
-      $("replayBtn").classList.remove("playing");
-      $("replayBtn").textContent = "🔊";
+      $("replayBtn").classList.remove("playing"); $("replayBtn").textContent = "🔊";
       const last = [...history].reverse().find((m) => m.role === "model");
       gesture = last?.perfect ? "celebrate" : last?.corrected ? "coach" : "idle";
       renderAvatar();
+      // Hands-free free-flow loop: gently reopen mic when tutor finishes speaking!
+      if (liveFlow && sessionActive && !listening && !busy) {
+        setTimeout(() => {
+          if (liveFlow && sessionActive && !listening && !busy && !speaking) startListening();
+        }, 420);
+      }
     };
     window.speechSynthesis.speak(u);
   }
@@ -612,22 +725,19 @@ function renderWebApp(configured, providerLabel) {
   function showError(msg) {
     const el = $("errBox");
     if (!msg) { el.style.display = "none"; el.textContent = ""; return; }
-    el.style.display = "block";
-    el.textContent = msg;
+    el.style.display = "block"; el.textContent = msg;
   }
 
   function resetChat() {
+    sessionActive = false;
+    recognizer?.abort?.();
     window.speechSynthesis?.cancel();
     history = [{ role: "model", text: scenario.starter }];
     gesture = "wave";
     showError("");
     $("captionText").textContent = scenario.starter;
     $("userEcho").textContent = "";
-    renderScenarios();
-    renderFeedback(null);
-    renderTranscript();
-    renderQuick();
-    renderAvatar();
+    renderScenarios(); renderFeedback(null); renderTranscript(); renderQuick(); renderAvatar();
     setTimeout(() => { if (!listening && !busy && !speaking && history.length === 1) { gesture = "idle"; renderAvatar(); } }, 2400);
   }
 
@@ -640,13 +750,10 @@ function renderWebApp(configured, providerLabel) {
     $("userEcho").textContent = "“" + text + "”";
     const prior = history.slice(-10).map((m) => ({ role: m.role, text: m.text }));
     history.push({ role: "user", text });
-    renderTranscript();
-    renderQuick();
+    renderTranscript(); renderQuick();
 
-    busy = true;
-    gesture = "think";
-    $("sendBtn").disabled = true;
-    $("captionText").textContent = tutor + " is replying…";
+    busy = true; gesture = "think"; $("sendBtn").disabled = true;
+    $("captionText").textContent = tutor + " is thinking…";
     renderAvatar();
 
     try {
@@ -663,38 +770,30 @@ function renderWebApp(configured, providerLabel) {
       });
       const data = await res.json();
       if (!res.ok) {
-        showError(data.error || "Could not reach Gemini (" + res.status + ").");
-        gesture = "idle";
-        $("captionText").textContent = prior[prior.length - 1]?.text || scenario.starter;
-        renderAvatar();
+        showError(data.error || "Could not reach tutor (" + res.status + ").");
+        gesture = "idle"; $("captionText").textContent = scenario.starter; renderAvatar();
       } else {
+        const replyText = sanitizeForSpeech(data.reply || "");
         const cleanCorr = (data.corrected || "").trim();
         const isPerfect = !cleanCorr && text.split(/\\s+/).length >= 2;
-        const msg = { role: "model", text: data.reply, corrected: cleanCorr, tip: data.tip || "", perfect: isPerfect };
+        const msg = { role: "model", text: replyText, corrected: cleanCorr, tip: (data.tip || "").trim(), perfect: isPerfect };
         history.push(msg);
         $("captionText").textContent = msg.text;
-        renderFeedback(msg);
-        renderTranscript();
+        renderFeedback(msg); renderTranscript();
         speakText(msg.text);
       }
     } catch {
-      showError("Network error while contacting /v1/tutor.");
-      gesture = "idle";
-      renderAvatar();
+      showError("Network error while contacting the tutor.");
+      gesture = "idle"; renderAvatar();
     } finally {
-      busy = false;
-      $("sendBtn").disabled = false;
+      busy = false; $("sendBtn").disabled = false;
     }
   }
 
-  function toggleMic() {
+  function startListening() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
-      $("statusLine").textContent = "Voice input isn't supported in this browser — please type your reply.";
-      return;
-    }
-    if (listening) {
-      recognizer?.stop();
+      $("statusLine").textContent = "Voice input isn't supported in this browser — type your reply below.";
       return;
     }
     window.speechSynthesis?.cancel();
@@ -703,10 +802,9 @@ function renderWebApp(configured, providerLabel) {
     recognizer.interimResults = true;
     let finalText = "";
     recognizer.onstart = () => {
-      listening = true;
-      gesture = "listen";
+      listening = true; gesture = "listen";
       $("micBtn").classList.add("listening");
-      $("statusLine").textContent = "Listening… speak in English and tap mic again to send.";
+      $("statusLine").textContent = "Listening… pause when finished to auto-send.";
       renderAvatar();
     };
     recognizer.onresult = (e) => {
@@ -718,29 +816,56 @@ function renderWebApp(configured, providerLabel) {
       $("userEcho").textContent = "“" + (finalText + interim).trim() + "”";
     };
     recognizer.onerror = (e) => {
-      listening = false;
-      $("micBtn").classList.remove("listening");
-      $("statusLine").textContent = e.error === "not-allowed" ? "Microphone blocked — allow mic permission or type below." : "Tap the mic to try again or type below.";
-      gesture = "idle";
-      renderAvatar();
+      listening = false; $("micBtn").classList.remove("listening");
+      if (e.error === "not-allowed") {
+        sessionActive = false;
+        $("statusLine").textContent = "Microphone blocked — allow mic permission or type below.";
+      } else {
+        $("statusLine").textContent = "Tap mic to continue speaking.";
+      }
+      gesture = "idle"; renderAvatar();
     };
     recognizer.onend = () => {
-      listening = false;
-      $("micBtn").classList.remove("listening");
-      $("statusLine").textContent = "Tap the mic to speak in English — replies are read aloud automatically.";
+      listening = false; $("micBtn").classList.remove("listening");
       const spoken = finalText.trim();
-      if (spoken) sendMessage(spoken);
-      else { gesture = "idle"; renderAvatar(); }
+      if (spoken) {
+        $("statusLine").textContent = liveFlow ? "Live Flow active — tutor will listen again after replying." : "Tap mic to speak again.";
+        sendMessage(spoken);
+      } else {
+        gesture = "idle"; renderAvatar();
+      }
     };
     recognizer.start();
   }
 
+  function toggleMic() {
+    if (listening) {
+      sessionActive = false;
+      recognizer?.stop();
+      $("statusLine").textContent = "Mic paused — tap to resume live conversation.";
+      return;
+    }
+    sessionActive = liveFlow;
+    startListening();
+  }
+
+  $("langSelect").onchange = () => localStorage.setItem("salya_lang", $("langSelect").value);
   $("swapBtn").onclick = () => {
     tutor = tutor === "Salya" ? "Arjun" : "Salya";
+    localStorage.setItem("salya_tutor", tutor);
     renderAvatar();
+  };
+  $("autoCallBtn").onclick = () => {
+    liveFlow = !liveFlow;
+    $("autoCallBtn").textContent = "Live Flow: " + (liveFlow ? "ON" : "OFF");
+    $("autoCallBtn").classList.toggle("on", liveFlow);
+    $("statusLine").textContent = liveFlow
+      ? "Live Flow ON: Tap mic once to start a natural hands-free conversation."
+      : "Live Flow OFF: Tap mic for each turn.";
   };
   $("accentBtn").onclick = () => {
     accent = accent === "en-US" ? "en-IN" : "en-US";
+    localStorage.setItem("salya_accent", accent);
     $("accentBtn").textContent = accent;
   };
   $("viewBtn").onclick = () => {
@@ -751,7 +876,7 @@ function renderWebApp(configured, providerLabel) {
   };
   $("resetBtn").onclick = resetChat;
   $("replayBtn").onclick = () => {
-    if (speaking) { window.speechSynthesis?.cancel(); return; }
+    if (speaking) { sessionActive = false; window.speechSynthesis?.cancel(); return; }
     const last = [...history].reverse().find((m) => m.role === "model");
     if (last) speakText(last.text);
   };
@@ -761,6 +886,7 @@ function renderWebApp(configured, providerLabel) {
     if (e.key === "Enter") sendMessage($("textInput").value);
   });
 
+  if (window.speechSynthesis) window.speechSynthesis.onvoiceschanged = () => {};
   resetChat();
 })();
 </script>
@@ -859,13 +985,12 @@ export default {
 
     const scenarioId = typeof body.scenarioId === "string" ? body.scenarioId : "free_talk";
     const nativeLanguageId =
-      typeof body.nativeLanguageId === "string" ? body.nativeLanguageId : "telugu";
+      typeof body.nativeLanguageId === "string" ? body.nativeLanguageId : "english";
     const tutorName = typeof body.tutorName === "string" ? body.tutorName : "Salya";
 
     const systemPrompt = buildSystemInstruction(scenarioId, nativeLanguageId, tutorName);
     const historyTurns = sanitizeHistory(body.history, maxTurns, maxChars);
 
-    // Use Gemini 2.5 Flash if optional secret is set; otherwise run FREE on Cloudflare Workers AI!
     if (!hasGemini && hasWorkersAi) {
       const aiResult = await callWorkersAi(
         env,
@@ -888,12 +1013,10 @@ export default {
     ];
 
     const geminiRequestBody = {
-      system_instruction: {
-        parts: [{ text: systemPrompt }],
-      },
+      system_instruction: { parts: [{ text: systemPrompt }] },
       contents,
       generationConfig: {
-        temperature: 0.7,
+        temperature: 0.72,
         responseMimeType: "application/json",
         responseSchema: {
           type: "OBJECT",
@@ -927,13 +1050,10 @@ export default {
       }
 
       const payload = await upstream.json();
-      const parsed = extractTutorJson(payload);
+      const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      const parsed = parseTutorObjectFromText(rawText);
       if (!parsed) {
-        return jsonResponse(
-          { error: "Unexpected response format from Gemini." },
-          502,
-          env
-        );
+        return jsonResponse({ error: "Unexpected response format from Gemini." }, 502, env);
       }
 
       return jsonResponse(parsed, 200, env);

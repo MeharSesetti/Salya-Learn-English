@@ -132,6 +132,9 @@ fun ChatScreen(
         )
     }
     var showRestartDialog by remember { mutableStateOf(false) }
+    var liveFlowEnabled by remember { mutableStateOf(true) }
+    var sessionFlowActive by remember { mutableStateOf(false) }
+    var wasTutorSpeaking by remember { mutableStateOf(false) }
 
     val ttsController = remember(context) { TtsController(context) }
     val ttsState by ttsController.state.collectAsStateWithLifecycle()
@@ -194,8 +197,27 @@ fun ChatScreen(
         uiState.messages.lastOrNull { it.sender == MessageSender.USER }
     }
 
-    // Drive Salya's live gesture seamlessly from speech, AI, and feedback state
+    // Drive Salya/Arjun's live gesture seamlessly from speech, AI, and feedback state
     val isTutorSpeaking = ttsState.speakingMessageId != null
+
+    // Hands-free Live Flow: gently reopen mic shortly after tutor finishes speaking
+    LaunchedEffect(isTutorSpeaking, liveFlowEnabled, sessionFlowActive, uiState.isThinking, uiState.isTypingMode) {
+        if (wasTutorSpeaking && !isTutorSpeaking &&
+            liveFlowEnabled && sessionFlowActive &&
+            hasMicPermission && !uiState.isTypingMode &&
+            !uiState.isThinking && uiState.errorMessage == null
+        ) {
+            delay(450L)
+            if (!speechController.state.value.isListening &&
+                ttsController.state.value.speakingMessageId == null &&
+                liveFlowEnabled && sessionFlowActive && !uiState.isThinking
+            ) {
+                speechController.startListening(latestPreferences.voiceAccent.bcp47)
+            }
+        }
+        wasTutorSpeaking = isTutorSpeaking
+    }
+
     val activeGesture = when {
         speechState.isListening -> TutorGesture.LISTENING
         uiState.isThinking -> TutorGesture.THINKING
@@ -228,6 +250,7 @@ fun ChatScreen(
                 TextButton(
                     onClick = {
                         showRestartDialog = false
+                        sessionFlowActive = false
                         speechController.cancel()
                         ttsController.stop()
                         chatViewModel.restartConversation()
@@ -255,6 +278,7 @@ fun ChatScreen(
                 navigationIcon = {
                     IconButton(
                         onClick = {
+                            sessionFlowActive = false
                             speechController.cancel()
                             ttsController.stop()
                             onBackClick()
@@ -361,26 +385,37 @@ fun ChatScreen(
                 rmsLevel = speechState.rmsLevel,
                 isTypingMode = uiState.isTypingMode,
                 draftText = uiState.draftText,
+                liveFlowEnabled = liveFlowEnabled,
+                onToggleLiveFlow = {
+                    liveFlowEnabled = !liveFlowEnabled
+                    if (!liveFlowEnabled) sessionFlowActive = false
+                },
                 onToggleTypingMode = {
                     if (!uiState.isTypingMode) {
+                        sessionFlowActive = false
                         speechController.cancel()
                     }
                     chatViewModel.setTypingMode(!uiState.isTypingMode)
                 },
                 onDraftChanged = { chatViewModel.updateDraftText(it) },
                 onSendTyped = {
+                    sessionFlowActive = false
                     ttsController.stop()
                     chatViewModel.sendUserMessage(uiState.draftText, preferences)
                 },
                 onStartListening = {
                     ttsController.stop()
+                    sessionFlowActive = liveFlowEnabled
                     if (hasMicPermission) {
                         speechController.startListening(preferences.voiceAccent.bcp47)
                     } else {
                         permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
                 },
-                onStopListening = { speechController.stopListening() },
+                onStopListening = { disarmFlow ->
+                    if (disarmFlow) sessionFlowActive = false
+                    speechController.stopListening()
+                },
             )
         },
     ) { innerPadding ->
@@ -742,11 +777,13 @@ private fun VoiceComposerDock(
     rmsLevel: Float,
     isTypingMode: Boolean,
     draftText: String,
+    liveFlowEnabled: Boolean,
+    onToggleLiveFlow: () -> Unit,
     onToggleTypingMode: () -> Unit,
     onDraftChanged: (String) -> Unit,
     onSendTyped: () -> Unit,
     onStartListening: () -> Unit,
-    onStopListening: () -> Unit,
+    onStopListening: (disarmFlow: Boolean) -> Unit,
 ) {
     val micScale by animateFloatAsState(
         targetValue = if (isListening) 1.08f + (rmsLevel * 0.22f) else 1f,
@@ -756,6 +793,7 @@ private fun VoiceComposerDock(
     val micCd = stringResource(
         if (isListening) R.string.chat_stop_listening_cd else R.string.chat_speak_cd
     )
+    val liveFlowCd = stringResource(R.string.chat_live_flow_cd)
 
     val currentIsListening by rememberUpdatedState(isListening)
     val currentOnStart by rememberUpdatedState(onStartListening)
@@ -890,10 +928,57 @@ private fun VoiceComposerDock(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        // Left spacer keeps microphone visually centered
-                        Spacer(modifier = Modifier.width(48.dp))
+                        // Left Live Flow hands-free toggle (weighted so mic stays centered)
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Surface(
+                                onClick = onToggleLiveFlow,
+                                shape = RoundedCornerShape(100.dp),
+                                color = if (liveFlowEnabled) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                modifier = Modifier
+                                    .testTag("chat_live_flow_toggle")
+                                    .semantics {
+                                        contentDescription = liveFlowCd
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.GraphicEq,
+                                        contentDescription = null,
+                                        tint = if (liveFlowEnabled) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            if (liveFlowEnabled) R.string.chat_live_flow_on else R.string.chat_live_flow_off
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (liveFlowEnabled) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
 
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -942,11 +1027,11 @@ private fun VoiceComposerDock(
                                                     val heldMillis = System.currentTimeMillis() - pressStartedAt
                                                     if (released) {
                                                         if (startedInThisPress && heldMillis >= 400L) {
-                                                            // Hold-to-speak: release stops and sends
-                                                            currentOnStop()
+                                                            // Hold-to-speak: finish this turn while keeping Live Flow active
+                                                            currentOnStop(false)
                                                         } else if (!startedInThisPress) {
-                                                            // Tap-to-toggle off
-                                                            currentOnStop()
+                                                            // Explicit tap-to-toggle off: pause Live Flow
+                                                            currentOnStop(true)
                                                         }
                                                     }
                                                 }
@@ -971,6 +1056,7 @@ private fun VoiceComposerDock(
                                 text = when {
                                     isListening -> stringResource(R.string.chat_listening)
                                     isThinking -> stringResource(R.string.chat_thinking)
+                                    liveFlowEnabled -> stringResource(R.string.chat_live_flow_hint)
                                     else -> stringResource(R.string.chat_hold_or_tap_hint)
                                 },
                                 style = MaterialTheme.typography.labelMedium,
@@ -982,16 +1068,21 @@ private fun VoiceComposerDock(
                             )
                         }
 
-                        // Right keyboard fallback button
-                        IconButton(
-                            onClick = onToggleTypingMode,
-                            modifier = Modifier.testTag("chat_switch_to_typing_button"),
+                        // Right keyboard fallback button (weighted so mic stays centered)
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterEnd,
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Keyboard,
-                                contentDescription = stringResource(R.string.chat_type_toggle_cd),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            IconButton(
+                                onClick = onToggleTypingMode,
+                                modifier = Modifier.testTag("chat_switch_to_typing_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Keyboard,
+                                    contentDescription = stringResource(R.string.chat_type_toggle_cd),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }

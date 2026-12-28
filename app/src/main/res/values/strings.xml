@@ -114,6 +114,10 @@
     <string name="tutor_character_male">Arjun · Male</string>
     <string name="tutor_character_male_desc">Sharp, calm &amp; executive</string>
     <string name="tutor_switch_cd">Switch tutor character</string>
+    <string name="chat_live_flow_on">Live Flow: ON</string>
+    <string name="chat_live_flow_off">Live Flow: OFF</string>
+    <string name="chat_live_flow_cd">Toggle hands-free auto-listening after tutor finishes speaking</string>
+    <string name="chat_live_flow_hint">Live Flow ON · tap once to chat freely</string>
 
     <!-- Connection Mode: Cloudflare Proxy vs BYOK -->
     <string name="settings_connection_section">AI Connection Mode</string>

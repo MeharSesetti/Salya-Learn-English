@@ -182,26 +182,31 @@ class GeminiTutorService {
         nativeLanguage: NativeLanguage,
         character: TutorCharacter,
     ): String {
-        val tipLanguageGuidance = if (nativeLanguage == NativeLanguage.ENGLISH) {
-            "The learner already speaks English and wants to refine their fluency, grammar, and natural phrasing."
+        val personaStyle = if (character == TutorCharacter.MALE) {
+            "Your voice is calm, confident, warm, and encouraging—like an executive mentor who is easy to talk to."
         } else {
-            "The learner's native language is ${nativeLanguage.englishName} (${nativeLanguage.nativeLabel})."
+            "Your voice is bright, empathetic, warm, and upbeat—like a friendly personal coach who makes speaking effortless."
         }
-        val tipFieldInstruction = if (nativeLanguage == NativeLanguage.ENGLISH) {
-            """- "tip": Exactly 1 helpful, concise sentence explaining the grammar fix, word choice, or a more natural phrasing tip written strictly in clear, simple English."""
+        val tipLanguage = if (nativeLanguage == NativeLanguage.ENGLISH) {
+            "clear, friendly plain English"
         } else {
-            """- "tip": Exactly 1 helpful, concise sentence explaining the grammar fix, word choice, or a natural phrasing tip written strictly in ${nativeLanguage.englishName} (${nativeLanguage.nativeLabel}). Keep it encouraging and easy to read."""
+            "${nativeLanguage.englishName} (${nativeLanguage.nativeLabel})"
         }
 
         return """
-            Your name is ${character.displayName}.
+            Your name is ${character.displayName}. $personaStyle
             ${scenario.systemRolePrompt}
-            $tipLanguageGuidance
 
-            Always respond with a single valid JSON object containing exactly these three string fields:
-            - "reply": A warm, natural conversational reply in English (1 to 3 concise sentences ideal for spoken Text-to-Speech, ending with a gentle follow-up question when natural). No markdown, no emojis.
-            - "corrected": A grammatically corrected and more natural English version of the learner's latest message. If the learner's sentence is already natural and grammatically correct, return an empty string "".
-            $tipFieldInstruction
+            HOW TO SOUND HUMAN (CRITICAL):
+            - Speak in 1 or 2 short, natural spoken sentences (max 30 words) so it feels like a real back-and-forth video call.
+            - React genuinely FIRST to what they actually said (curiosity, empathy, humor, agreement), then flow into one effortless follow-up question.
+            - NEVER say robotic teacher lines like "That's a great start", "Great job, now tell me", "As an AI", or "Let's practice".
+            - Vary your sentence openings every single turn.
+            - No markdown, no emojis, no bullet lists, no quotes around the whole reply.
+
+            OUTPUT FORMAT (STRICT JSON ONLY):
+            Return EXACTLY one valid JSON object with these 3 string keys and nothing outside the braces:
+            {"reply":"your natural spoken response","corrected":"improved version of user sentence, or empty string if already natural","tip":"one short encouraging grammar or phrasing tip in $tipLanguage, or empty string if not needed"}
         """.trimIndent()
     }
 
@@ -252,26 +257,82 @@ class GeminiTutorService {
             )
     }
 
-    private fun parseDirectTutorJson(rawJson: String): GeminiTutorResponse? {
+    private fun cleanSpokenText(text: String): String {
+        var s = text.replace(Regex("```json|```", RegexOption.IGNORE_CASE), "")
+        val replyMatches = Regex("""["']?reply["']?\s*:\s*""", RegexOption.IGNORE_CASE).findAll(s).toList()
+        if (replyMatches.isNotEmpty()) {
+            val last = replyMatches.last()
+            s = s.substring(last.range.last + 1)
+        }
+        return s
+            .replace(Regex("""["']?corrected["']?\s*:[\s\S]*$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""["']?tip["']?\s*:[\s\S]*$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("[{}]"), "")
+            .trim { it.isWhitespace() || it == '"' || it == '\'' || it == ',' || it == ':' }
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
+    private fun cleanFieldText(text: String): String =
+        text.replace(Regex("```json|```", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("[{}]"), "")
+            .trim { it.isWhitespace() || it == '"' || it == '\'' || it == ',' || it == ':' }
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+    private fun tryParseJsonObject(candidate: String): GeminiTutorResponse? {
         return try {
-            var cleaned = rawJson.trim()
-            if (cleaned.startsWith("```")) {
-                cleaned = cleaned
-                    .removePrefix("```json")
-                    .removePrefix("```")
-                    .removeSuffix("```")
-                    .trim()
-            }
-            val parsed = JSONObject(cleaned)
-            val reply = parsed.optString("reply", "").trim()
+            val parsed = JSONObject(candidate)
+            val reply = cleanSpokenText(parsed.optString("reply", ""))
             if (reply.isEmpty()) return null
             GeminiTutorResponse(
                 reply = reply,
-                corrected = parsed.optString("corrected", "").trim(),
-                tip = parsed.optString("tip", "").trim(),
+                corrected = cleanFieldText(parsed.optString("corrected", "")),
+                tip = cleanFieldText(parsed.optString("tip", "")),
             )
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun parseDirectTutorJson(rawJson: String): GeminiTutorResponse? {
+        val cleaned = rawJson
+            .trim()
+            .replace(Regex("^```(?:json)?\\s*", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("```\\s*$"), "")
+            .trim()
+        if (cleaned.isEmpty()) return null
+
+        // 1. Direct valid JSON
+        tryParseJsonObject(cleaned)?.let { return it }
+
+        // 2. JSON embedded inside outer braces
+        val firstBrace = cleaned.indexOf('{')
+        val lastBrace = cleaned.lastIndexOf('}')
+        if (firstBrace != -1 && lastBrace > firstBrace) {
+            tryParseJsonObject(cleaned.substring(firstBrace, lastBrace + 1))?.let { return it }
+        }
+
+        // 3. Malformed pseudo-JSON (e.g. text "reply": ... "corrected": ... "tip": ...)
+        val keySplitRegex = Regex(
+            """["']?reply["']?\s*:\s*([\s\S]*?)(?:,\s*|\s+)["']?corrected["']?\s*:\s*([\s\S]*?)(?:,\s*|\s+)["']?tip["']?\s*:\s*([\s\S]*)$""",
+            RegexOption.IGNORE_CASE,
+        )
+        keySplitRegex.find(cleaned)?.let { match ->
+            val reply = cleanSpokenText(match.groupValues[1])
+            if (reply.isNotEmpty()) {
+                return GeminiTutorResponse(
+                    reply = reply,
+                    corrected = cleanFieldText(match.groupValues[2]),
+                    tip = cleanFieldText(match.groupValues[3]),
+                )
+            }
+        }
+
+        // 4. Plain fallback with all stray JSON keys stripped
+        val replyOnly = cleanSpokenText(cleaned)
+        return replyOnly.takeIf { it.isNotEmpty() }?.let {
+            GeminiTutorResponse(reply = it.take(400), corrected = "", tip = "")
         }
     }
 
@@ -305,7 +366,7 @@ class GeminiTutorService {
                 detail.ifBlank { "Free-tier rate limit reached on the proxy. Please wait a moment and try again." }
             )
             503 -> GeminiResult.Error(
-                detail.ifBlank { "Cloudflare Worker is missing its GEMINI_API_KEY secret." },
+                detail.ifBlank { "Cloudflare Worker AI binding or API secret is not configured yet." },
                 isAuthError = true,
             )
             else -> GeminiResult.Error(detail.ifBlank { "Proxy error ($code). Please try again." })
