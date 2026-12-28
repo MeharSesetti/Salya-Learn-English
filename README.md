@@ -1,4 +1,4 @@
-# Salya-Voice-tutor
+# Salya-English-tutor
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0F6B5E.svg)](https://opensource.org/licenses/MIT)
 [![Platform](https://img.shields.io/badge/Platform-Android%20(Kotlin%20%2B%20Compose)-3DDC84.svg)](#)
@@ -27,7 +27,7 @@ Maintained by [MeharSesetti](https://github.com/MeharSesetti).
 
 1. Visit **[Google AI Studio](https://aistudio.google.com/apikey)** and sign in.
 2. Click **Create API key** and copy your key.
-3. Open **LinguaVoice → Tutor Setup** on your Android device.
+3. Open **Salya-English-tutor → Tutor Setup** on your Android device.
 4. Paste your API key (masked by default), select your **Native Language** and preferred **Voice Accent**, and tap **Start Practicing**.
 
 > **Privacy note:** Never hardcode or commit your Gemini API key into source code or public APK releases.
@@ -42,8 +42,8 @@ Maintained by [MeharSesetti](https://github.com/MeharSesetti).
 
 ### Build from CLI
 ```bash
-git clone https://github.com/MeharSesetti/LinguaVoice.git
-cd LinguaVoice
+git clone https://github.com/MeharSesetti/Salya-English-tutor.git
+cd Salya-English-tutor
 ./gradlew :app:assembleDebug
 ```
 The APK is output to `app/build/outputs/apk/debug/app-debug.apk`.
@@ -52,7 +52,7 @@ The APK is output to `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Automated APK Builds (GitHub Actions)
 
-Every push to `main` automatically runs [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) to compile the app and publish `LinguaVoice-debug-apk` under the **Actions** tab for direct download and sideloading.
+Every push to `main` automatically runs [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) to compile the app and publish `Salya-English-tutor-debug-apk` under the **Actions** tab for direct download and sideloading.
 
 ---
 

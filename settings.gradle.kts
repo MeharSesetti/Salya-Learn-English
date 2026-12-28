@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "LinguaVoice"
+rootProject.name = "Salya-English-tutor"
 
 include(":app")

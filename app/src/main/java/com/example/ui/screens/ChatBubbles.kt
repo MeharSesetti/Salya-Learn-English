@@ -309,7 +309,7 @@ fun ThinkingIndicatorBubble() {
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = "LV",
+                text = "SE",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
             )
