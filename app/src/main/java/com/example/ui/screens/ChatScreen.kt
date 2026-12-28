@@ -48,6 +48,8 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -93,12 +95,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.data.model.MessageSender
+import com.example.data.model.TutorCharacter
 import com.example.data.model.TutorPreferences
 import com.example.data.model.VoiceAccent
 import com.example.speech.SpeechController
 import com.example.speech.TtsController
+import com.example.ui.components.TutorGesture
 import com.example.ui.viewmodel.ChatEffect
 import com.example.ui.viewmodel.ChatViewModel
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -108,6 +113,7 @@ fun ChatScreen(
     onBackClick: () -> Unit,
     onOpenSettings: () -> Unit,
     onToggleAccent: (VoiceAccent) -> Unit,
+    onSwitchCharacter: (TutorCharacter) -> Unit,
 ) {
     val context = LocalContext.current
     val chatViewModel: ChatViewModel = viewModel(
@@ -166,20 +172,50 @@ fun ChatScreen(
                         messageId = effect.messageId,
                         text = effect.text,
                         accent = latestPreferences.voiceAccent,
+                        character = latestPreferences.tutorCharacter,
                     )
                 }
             }
         }
     }
 
-    // Auto-scroll to latest message
+    // Brief welcoming wave when opening or restarting a scenario
+    var showGreetingWave by remember(uiState.messages.firstOrNull()?.id) { mutableStateOf(true) }
+    LaunchedEffect(uiState.messages.firstOrNull()?.id) {
+        showGreetingWave = true
+        delay(2800L)
+        showGreetingWave = false
+    }
+
+    val latestTutorMessage = remember(uiState.messages) {
+        uiState.messages.lastOrNull { it.sender == MessageSender.TUTOR }
+    }
+    val latestUserMessage = remember(uiState.messages) {
+        uiState.messages.lastOrNull { it.sender == MessageSender.USER }
+    }
+
+    // Drive Salya's live gesture seamlessly from speech, AI, and feedback state
+    val isTutorSpeaking = ttsState.speakingMessageId != null
+    val activeGesture = when {
+        speechState.isListening -> TutorGesture.LISTENING
+        uiState.isThinking -> TutorGesture.THINKING
+        isTutorSpeaking -> TutorGesture.SPEAKING
+        uiState.messages.size == 1 && showGreetingWave -> TutorGesture.WAVING
+        latestTutorMessage?.showPerfectBadge == true -> TutorGesture.CELEBRATING
+        latestTutorMessage?.corrected?.isNotBlank() == true -> TutorGesture.COACHING
+        else -> TutorGesture.IDLE
+    }
+
+    // Auto-scroll to latest message in transcript view
     val listState = rememberLazyListState()
-    LaunchedEffect(uiState.messages.size, uiState.isThinking, uiState.errorMessage) {
-        val lastIndex = uiState.messages.size +
-            (if (uiState.isThinking) 1 else 0) +
-            (if (uiState.errorMessage != null) 1 else 0) - 1
-        if (lastIndex >= 0) {
-            listState.animateScrollToItem(lastIndex)
+    LaunchedEffect(uiState.messages.size, uiState.isThinking, uiState.errorMessage, uiState.isStageView) {
+        if (!uiState.isStageView) {
+            val lastIndex = uiState.messages.size +
+                (if (uiState.isThinking) 1 else 0) +
+                (if (uiState.errorMessage != null) 1 else 0) - 1
+            if (lastIndex >= 0) {
+                listState.animateScrollToItem(lastIndex)
+            }
         }
     }
 
@@ -249,6 +285,46 @@ fun ChatScreen(
                     }
                 },
                 actions = {
+                    // Tutor Stage / Transcript toggle pill
+                    Surface(
+                        onClick = { chatViewModel.setStageView(!uiState.isStageView) },
+                        shape = RoundedCornerShape(100.dp),
+                        color = if (uiState.isStageView) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        modifier = Modifier.testTag("chat_view_mode_toggle"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (uiState.isStageView) Icons.Rounded.Forum else Icons.Rounded.Face,
+                                contentDescription = stringResource(R.string.chat_mode_toggle_cd),
+                                tint = if (uiState.isStageView) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (uiState.isStageView) R.string.chat_mode_transcript else R.string.chat_mode_tutor
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (uiState.isStageView) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
                     Surface(
                         onClick = {
                             val next = if (preferences.voiceAccent == VoiceAccent.US) VoiceAccent.IN else VoiceAccent.US
@@ -262,7 +338,7 @@ fun ChatScreen(
                             text = preferences.voiceAccent.shortLabel,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
                         )
                     }
                     IconButton(
@@ -319,8 +395,8 @@ fun ChatScreen(
                     .fillMaxSize()
                     .widthIn(max = 720.dp),
             ) {
-                // Missing API key reminder strip
-                AnimatedVisibility(visible = !preferences.hasApiKey) {
+                // Missing connection reminder strip
+                AnimatedVisibility(visible = !preferences.isConfigured) {
                     Surface(
                         onClick = onOpenSettings,
                         modifier = Modifier
@@ -343,12 +419,12 @@ fun ChatScreen(
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = stringResource(R.string.chat_missing_key_title),
+                                    text = stringResource(R.string.chat_missing_connection_title),
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 )
                                 Text(
-                                    text = stringResource(R.string.chat_missing_key_body),
+                                    text = stringResource(R.string.chat_missing_connection_body),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
                                 )
@@ -431,108 +507,194 @@ fun ChatScreen(
                     }
                 }
 
-                // Main message list
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    items(uiState.messages, key = { it.id }) { msg ->
-                        when (msg.sender) {
-                            MessageSender.USER -> UserChatBubble(message = msg)
-                            MessageSender.TUTOR -> {
-                                val isSpeaking = ttsState.speakingMessageId == msg.id
-                                TutorChatBubble(
-                                    message = msg,
-                                    isSpeaking = isSpeaking,
-                                    onReplayClick = {
-                                        if (isSpeaking) {
-                                            ttsController.stop()
-                                        } else {
-                                            ttsController.speak(
-                                                messageId = msg.id,
-                                                text = msg.text,
-                                                accent = preferences.voiceAccent,
-                                            )
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                    }
+                // Main stage OR transcript content
+                if (uiState.isStageView) {
+                    Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        TutorStageView(
+                            character = preferences.tutorCharacter,
+                            gesture = activeGesture,
+                            rmsLevel = speechState.rmsLevel,
+                            latestTutorMessage = latestTutorMessage,
+                            latestUserMessage = latestUserMessage,
+                            liveUserTranscript = speechState.partialTranscript,
+                            isListening = speechState.isListening,
+                            isThinking = uiState.isThinking,
+                            isSpeaking = isTutorSpeaking,
+                            onReplayLatest = {
+                                val latest = latestTutorMessage ?: return@TutorStageView
+                                if (ttsState.speakingMessageId == latest.id) {
+                                    ttsController.stop()
+                                } else {
+                                    ttsController.speak(
+                                        messageId = latest.id,
+                                        text = latest.text,
+                                        accent = preferences.voiceAccent,
+                                        character = preferences.tutorCharacter,
+                                    )
+                                }
+                            },
+                            onSwitchCharacter = {
+                                val next = if (preferences.tutorCharacter == TutorCharacter.FEMALE) {
+                                    TutorCharacter.MALE
+                                } else {
+                                    TutorCharacter.FEMALE
+                                }
+                                onSwitchCharacter(next)
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
 
-                    if (uiState.isThinking) {
-                        item(key = "thinking_indicator") {
-                            ThinkingIndicatorBubble()
-                        }
-                    }
-
-                    val errorMsg = uiState.errorMessage
-                    if (errorMsg != null) {
-                        item(key = "gemini_error_card") {
+                        val stageError = uiState.errorMessage
+                        if (stageError != null) {
                             Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
                                 shape = RoundedCornerShape(18.dp),
                                 color = MaterialTheme.colorScheme.errorContainer,
                             ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ErrorOutline,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.chat_error_prefix),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onErrorContainer,
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.ErrorOutline,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.size(18.dp),
+                                    )
                                     Text(
-                                        text = errorMsg,
+                                        text = stageError,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        if (uiState.isAuthError) {
-                                            Button(
-                                                onClick = onOpenSettings,
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = MaterialTheme.colorScheme.onErrorContainer,
-                                                    contentColor = MaterialTheme.colorScheme.errorContainer,
-                                                ),
-                                                modifier = Modifier.testTag("chat_error_settings_button"),
-                                            ) {
-                                                Text(stringResource(R.string.action_open_settings))
-                                            }
-                                        } else if (uiState.failedTranscript != null) {
-                                            Button(
-                                                onClick = { chatViewModel.retryFailedTurn(preferences) },
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = MaterialTheme.colorScheme.onErrorContainer,
-                                                    contentColor = MaterialTheme.colorScheme.errorContainer,
-                                                ),
-                                                modifier = Modifier.testTag("chat_error_retry_button"),
-                                            ) {
-                                                Text(stringResource(R.string.action_retry))
-                                            }
-                                        }
-                                        TextButton(onClick = { chatViewModel.dismissError() }) {
+                                    if (uiState.isAuthError) {
+                                        TextButton(onClick = onOpenSettings) {
                                             Text(
-                                                text = stringResource(R.string.action_dismiss),
+                                                text = stringResource(R.string.action_open_settings),
                                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                             )
+                                        }
+                                    } else if (uiState.failedTranscript != null) {
+                                        TextButton(onClick = { chatViewModel.retryFailedTurn(preferences) }) {
+                                            Text(
+                                                text = stringResource(R.string.action_retry),
+                                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        items(uiState.messages, key = { it.id }) { msg ->
+                            when (msg.sender) {
+                                MessageSender.USER -> UserChatBubble(message = msg)
+                                MessageSender.TUTOR -> {
+                                    val isSpeaking = ttsState.speakingMessageId == msg.id
+                                    TutorChatBubble(
+                                        message = msg,
+                                        isSpeaking = isSpeaking,
+                                        onReplayClick = {
+                                            if (isSpeaking) {
+                                                ttsController.stop()
+                                            } else {
+                                                ttsController.speak(
+                                                    messageId = msg.id,
+                                                    text = msg.text,
+                                                    accent = preferences.voiceAccent,
+                                                    character = preferences.tutorCharacter,
+                                                )
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        if (uiState.isThinking) {
+                            item(key = "thinking_indicator") {
+                                ThinkingIndicatorBubble()
+                            }
+                        }
+
+                        val errorMsg = uiState.errorMessage
+                        if (errorMsg != null) {
+                            item(key = "gemini_error_card") {
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ErrorOutline,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.chat_error_prefix),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                            )
+                                        }
+                                        Text(
+                                            text = errorMsg,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            if (uiState.isAuthError) {
+                                                Button(
+                                                    onClick = onOpenSettings,
+                                                    colors = ButtonDefaults.buttonColors(
+                                                        containerColor = MaterialTheme.colorScheme.onErrorContainer,
+                                                        contentColor = MaterialTheme.colorScheme.errorContainer,
+                                                    ),
+                                                    modifier = Modifier.testTag("chat_error_settings_button"),
+                                                ) {
+                                                    Text(stringResource(R.string.action_open_settings))
+                                                }
+                                            } else if (uiState.failedTranscript != null) {
+                                                Button(
+                                                    onClick = { chatViewModel.retryFailedTurn(preferences) },
+                                                    colors = ButtonDefaults.buttonColors(
+                                                        containerColor = MaterialTheme.colorScheme.onErrorContainer,
+                                                        contentColor = MaterialTheme.colorScheme.errorContainer,
+                                                    ),
+                                                    modifier = Modifier.testTag("chat_error_retry_button"),
+                                                ) {
+                                                    Text(stringResource(R.string.action_retry))
+                                                }
+                                            }
+                                            TextButton(onClick = { chatViewModel.dismissError() }) {
+                                                Text(
+                                                    text = stringResource(R.string.action_dismiss),
+                                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                                )
+                                            }
                                         }
                                     }
                                 }

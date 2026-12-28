@@ -47,13 +47,64 @@ enum class VoiceAccent(
     }
 }
 
+enum class ConnectionMode(val id: String) {
+    PROXY("proxy"),
+    BYOK("byok");
+
+    companion object {
+        fun fromId(id: String?): ConnectionMode =
+            entries.firstOrNull { it.id == id } ?: PROXY
+    }
+}
+
+enum class TutorCharacter(
+    val id: String,
+    val displayName: String,
+    @StringRes val roleLabelRes: Int,
+    @StringRes val styleDescRes: Int,
+    val voicePitch: Float,
+) {
+    FEMALE(
+        id = "salya",
+        displayName = "Salya",
+        roleLabelRes = R.string.tutor_character_female,
+        styleDescRes = R.string.tutor_character_female_desc,
+        voicePitch = 1.04f,
+    ),
+    MALE(
+        id = "arjun",
+        displayName = "Arjun",
+        roleLabelRes = R.string.tutor_character_male,
+        styleDescRes = R.string.tutor_character_male_desc,
+        voicePitch = 0.88f,
+    );
+
+    companion object {
+        fun fromId(id: String?): TutorCharacter =
+            entries.firstOrNull { it.id == id } ?: FEMALE
+    }
+}
+
 data class TutorPreferences(
+    val connectionMode: ConnectionMode = ConnectionMode.PROXY,
+    val proxyUrl: String = "",
+    val proxyAppToken: String = "",
     val apiKey: String = "",
     val nativeLanguage: NativeLanguage = NativeLanguage.TELUGU,
     val voiceAccent: VoiceAccent = VoiceAccent.US,
+    val tutorCharacter: TutorCharacter = TutorCharacter.FEMALE,
     val onboardingDone: Boolean = false,
 ) {
+    val hasValidProxyUrl: Boolean
+        get() = proxyUrl.trim().startsWith("https://", ignoreCase = true) && proxyUrl.trim().length > 10
+
     val hasApiKey: Boolean get() = apiKey.isNotBlank()
+
+    val isConfigured: Boolean
+        get() = when (connectionMode) {
+            ConnectionMode.PROXY -> hasValidProxyUrl
+            ConnectionMode.BYOK -> hasApiKey
+        }
 }
 
 data class PracticeScenario(

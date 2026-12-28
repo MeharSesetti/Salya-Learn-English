@@ -12,7 +12,8 @@ Maintained by [MeharSesetti](https://github.com/MeharSesetti).
 
 ## Key Features
 
-- **Zero Backend Servers (BYOK Privacy)** — No accounts, no cloud database, no telemetry. Your Gemini API key is stored locally on your device using Jetpack DataStore and sent directly to Google Gemini over HTTPS.
+- **Virtual AI Tutor Stage (Female & Male)** — Choose between **Salya** (warm & encouraging female tutor) and **Arjun** (sharp executive male tutor) with live animated gestures (*waving*, *listening*, *thinking*, *lip-sync speaking*, *celebrating*, and *coaching*), matching TTS pitch/voice preference, and a one-tap **Tutor / Chat** toggle.
+- **Two Free Connection Modes (Zero Key Needed for Users)** — Run a tiny free **[Cloudflare Worker proxy](cloudflare-worker/README.md)** that keeps your free-tier `GEMINI_API_KEY` hidden on Cloudflare Secrets, **or** let users paste their own Google AI Studio key (BYOK).
 - **5 Real-World Speaking Scenarios** — *Free Talk*, *Job Interview*, *Ordering Food*, *Office Small Talk*, and *Daily Routine*.
 - **Voice-First Conversation Dock** — Hold-to-speak or tap-to-toggle microphone powered by Android's `SpeechRecognizer` with live partial transcript previews (plus a keyboard typing toggle).
 - **Structured Tutor Feedback** — Every response uses Gemini JSON mode (`responseMimeType: "application/json"`) to return:
@@ -23,12 +24,16 @@ Maintained by [MeharSesetti](https://github.com/MeharSesetti).
 
 ---
 
-## Bring Your Own Key (BYOK) Setup
+## Option A: Free Cloudflare Worker Proxy (Recommended — No Key for Users)
+
+See [`cloudflare-worker/README.md`](cloudflare-worker/README.md) to deploy in 4 commands on Cloudflare's free tier (100,000 requests/day). Paste your `https://*.workers.dev` URL into **Tutor Setup → Cloudflare Proxy**.
+
+## Option B: Bring Your Own Key (BYOK)
 
 1. Visit **[Google AI Studio](https://aistudio.google.com/apikey)** and sign in.
 2. Click **Create API key** and copy your key.
-3. Open **Salya-English-tutor → Tutor Setup** on your Android device.
-4. Paste your API key (masked by default), select your **Native Language** and preferred **Voice Accent**, and tap **Start Practicing**.
+3. Open **Salya-English-tutor → Tutor Setup → Own API Key**.
+4. Paste your API key (masked by default), choose **Salya** or **Arjun**, select your **Native Language** and **Voice Accent**, and tap **Start Practicing**.
 
 > **Privacy note:** Never hardcode or commit your Gemini API key into source code or public APK releases.
 

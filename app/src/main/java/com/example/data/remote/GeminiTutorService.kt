@@ -1,10 +1,13 @@
 package com.example.data.remote
 
 import com.example.data.model.ChatMessage
+import com.example.data.model.ConnectionMode
 import com.example.data.model.GeminiTutorResponse
 import com.example.data.model.MessageSender
 import com.example.data.model.NativeLanguage
 import com.example.data.model.PracticeScenario
+import com.example.data.model.TutorCharacter
+import com.example.data.model.TutorPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -32,27 +35,123 @@ class GeminiTutorService {
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
     suspend fun sendTurn(
-        apiKey: String,
+        preferences: TutorPreferences,
         scenario: PracticeScenario,
-        nativeLanguage: NativeLanguage,
         history: List<ChatMessage>,
         userTranscript: String,
     ): GeminiResult = withContext(Dispatchers.IO) {
-        val trimmedKey = apiKey.trim()
-        if (trimmedKey.isEmpty()) {
-            return@withContext GeminiResult.Error(
-                message = "No Gemini API key configured. Open Tutor Setup to add your free key.",
-                isAuthError = true,
-            )
-        }
-
         val cleanedInput = userTranscript.trim()
         if (cleanedInput.isEmpty()) {
             return@withContext GeminiResult.Error("Please say or type a message first.")
         }
 
-        val systemInstruction = buildSystemInstruction(scenario, nativeLanguage)
-        val payload = buildRequestBody(systemInstruction, history, cleanedInput)
+        when (preferences.connectionMode) {
+            ConnectionMode.PROXY -> sendViaCloudflareProxy(
+                proxyUrl = preferences.proxyUrl,
+                appToken = preferences.proxyAppToken,
+                scenario = scenario,
+                nativeLanguage = preferences.nativeLanguage,
+                character = preferences.tutorCharacter,
+                history = history,
+                userInput = cleanedInput,
+            )
+
+            ConnectionMode.BYOK -> sendDirectlyToGemini(
+                apiKey = preferences.apiKey,
+                scenario = scenario,
+                nativeLanguage = preferences.nativeLanguage,
+                character = preferences.tutorCharacter,
+                history = history,
+                userInput = cleanedInput,
+            )
+        }
+    }
+
+    private fun sendViaCloudflareProxy(
+        proxyUrl: String,
+        appToken: String,
+        scenario: PracticeScenario,
+        nativeLanguage: NativeLanguage,
+        character: TutorCharacter,
+        history: List<ChatMessage>,
+        userInput: String,
+    ): GeminiResult {
+        val baseUrl = proxyUrl.trim().trimEnd('/')
+        if (baseUrl.isEmpty()) {
+            return GeminiResult.Error(
+                message = "No Cloudflare Worker URL configured. Open Tutor Setup to paste your worker URL or switch to BYOK.",
+                isAuthError = true,
+            )
+        }
+        if (!baseUrl.startsWith("https://", ignoreCase = true)) {
+            return GeminiResult.Error(
+                message = "Proxy URL must start with https:// for secure voice requests.",
+                isAuthError = true,
+            )
+        }
+
+        val historyArray = JSONArray()
+        for (msg in history.takeLast(10)) {
+            if (msg.text.isNotBlank()) {
+                historyArray.put(
+                    JSONObject()
+                        .put("role", if (msg.sender == MessageSender.USER) "user" else "model")
+                        .put("text", msg.text)
+                )
+            }
+        }
+
+        val payload = JSONObject()
+            .put("scenarioId", scenario.id)
+            .put("nativeLanguageId", nativeLanguage.id)
+            .put("tutorName", character.displayName)
+            .put("userInput", userInput)
+            .put("history", historyArray)
+
+        val requestBuilder = Request.Builder()
+            .url("$baseUrl/v1/tutor")
+            .addHeader("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody(jsonMediaType))
+
+        if (appToken.isNotBlank()) {
+            requestBuilder.addHeader("X-App-Token", appToken.trim())
+        }
+
+        return try {
+            client.newCall(requestBuilder.build()).execute().use { response ->
+                val rawBody = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return mapProxyError(response.code, rawBody)
+                }
+                val parsed = parseDirectTutorJson(rawBody)
+                parsed?.let { GeminiResult.Success(it) }
+                    ?: GeminiResult.Error("Received an unexpected format from the proxy. Please try again.")
+            }
+        } catch (_: IOException) {
+            GeminiResult.Error("Couldn't connect to your Cloudflare Worker proxy. Check the URL and internet connection.")
+        } catch (e: Exception) {
+            GeminiResult.Error("Proxy request failed: ${e.localizedMessage ?: "unknown error"}")
+        }
+    }
+
+    private fun sendDirectlyToGemini(
+        apiKey: String,
+        scenario: PracticeScenario,
+        nativeLanguage: NativeLanguage,
+        character: TutorCharacter,
+        history: List<ChatMessage>,
+        userInput: String,
+    ): GeminiResult {
+        val trimmedKey = apiKey.trim()
+        if (trimmedKey.isEmpty()) {
+            return GeminiResult.Error(
+                message = "No Gemini API key configured. Open Tutor Setup to add your free key.",
+                isAuthError = true,
+            )
+        }
+
+        val systemInstruction = buildSystemInstruction(scenario, nativeLanguage, character)
+        val payload = buildDirectGeminiRequestBody(systemInstruction, history, userInput)
 
         val request = Request.Builder()
             .url(GEMINI_ENDPOINT)
@@ -61,20 +160,17 @@ class GeminiTutorService {
             .post(payload.toString().toRequestBody(jsonMediaType))
             .build()
 
-        try {
+        return try {
             client.newCall(request).execute().use { response ->
                 val rawBody = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    return@withContext mapHttpError(response.code, rawBody)
+                    return mapHttpError(response.code, rawBody)
                 }
-                val parsed = parseGeminiJsonResponse(rawBody)
-                if (parsed == null) {
-                    GeminiResult.Error("Received an unexpected format from Gemini. Please try again.")
-                } else {
-                    GeminiResult.Success(parsed)
-                }
+                val parsed = parseGeminiEnvelope(rawBody)
+                parsed?.let { GeminiResult.Success(it) }
+                    ?: GeminiResult.Error("Received an unexpected format from Gemini. Please try again.")
             }
-        } catch (e: IOException) {
+        } catch (_: IOException) {
             GeminiResult.Error("Network error while reaching Gemini. Check your connection and try again.")
         } catch (e: Exception) {
             GeminiResult.Error("Could not process tutor response: ${e.localizedMessage ?: "unknown error"}")
@@ -84,6 +180,7 @@ class GeminiTutorService {
     private fun buildSystemInstruction(
         scenario: PracticeScenario,
         nativeLanguage: NativeLanguage,
+        character: TutorCharacter,
     ): String {
         val tipLanguageGuidance = if (nativeLanguage == NativeLanguage.ENGLISH) {
             "The learner already speaks English and wants to refine their fluency, grammar, and natural phrasing."
@@ -97,6 +194,7 @@ class GeminiTutorService {
         }
 
         return """
+            Your name is ${character.displayName}.
             ${scenario.systemRolePrompt}
             $tipLanguageGuidance
 
@@ -107,42 +205,25 @@ class GeminiTutorService {
         """.trimIndent()
     }
 
-    private fun buildRequestBody(
+    private fun buildDirectGeminiRequestBody(
         systemInstruction: String,
         history: List<ChatMessage>,
         latestUserInput: String,
     ): JSONObject {
         val contents = JSONArray()
-
-        // Include up to the last 10 turns so conversations stay crisp and context-aware
-        val recentHistory = history.takeLast(10)
-        for (msg in recentHistory) {
-            val role = if (msg.sender == MessageSender.USER) "user" else "model"
-            val textContent = if (msg.sender == MessageSender.TUTOR) {
-                msg.text
-            } else {
-                msg.text
-            }
-            if (textContent.isNotBlank()) {
+        for (msg in history.takeLast(10)) {
+            if (msg.text.isNotBlank()) {
                 contents.put(
                     JSONObject()
-                        .put("role", role)
-                        .put(
-                            "parts",
-                            JSONArray().put(JSONObject().put("text", textContent))
-                        )
+                        .put("role", if (msg.sender == MessageSender.USER) "user" else "model")
+                        .put("parts", JSONArray().put(JSONObject().put("text", msg.text)))
                 )
             }
         }
-
-        // Append the latest user turn
         contents.put(
             JSONObject()
                 .put("role", "user")
-                .put(
-                    "parts",
-                    JSONArray().put(JSONObject().put("text", latestUserInput))
-                )
+                .put("parts", JSONArray().put(JSONObject().put("text", latestUserInput)))
         )
 
         val responseSchema = JSONObject()
@@ -154,29 +235,47 @@ class GeminiTutorService {
                     .put("corrected", JSONObject().put("type", "STRING"))
                     .put("tip", JSONObject().put("type", "STRING"))
             )
-            .put(
-                "required",
-                JSONArray().put("reply").put("corrected").put("tip")
-            )
-
-        val generationConfig = JSONObject()
-            .put("temperature", 0.7)
-            .put("responseMimeType", "application/json")
-            .put("responseSchema", responseSchema)
+            .put("required", JSONArray().put("reply").put("corrected").put("tip"))
 
         return JSONObject()
             .put(
                 "system_instruction",
-                JSONObject().put(
-                    "parts",
-                    JSONArray().put(JSONObject().put("text", systemInstruction))
-                )
+                JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemInstruction)))
             )
             .put("contents", contents)
-            .put("generationConfig", generationConfig)
+            .put(
+                "generationConfig",
+                JSONObject()
+                    .put("temperature", 0.7)
+                    .put("responseMimeType", "application/json")
+                    .put("responseSchema", responseSchema)
+            )
     }
 
-    private fun parseGeminiJsonResponse(rawBody: String): GeminiTutorResponse? {
+    private fun parseDirectTutorJson(rawJson: String): GeminiTutorResponse? {
+        return try {
+            var cleaned = rawJson.trim()
+            if (cleaned.startsWith("```")) {
+                cleaned = cleaned
+                    .removePrefix("```json")
+                    .removePrefix("```")
+                    .removeSuffix("```")
+                    .trim()
+            }
+            val parsed = JSONObject(cleaned)
+            val reply = parsed.optString("reply", "").trim()
+            if (reply.isEmpty()) return null
+            GeminiTutorResponse(
+                reply = reply,
+                corrected = parsed.optString("corrected", "").trim(),
+                tip = parsed.optString("tip", "").trim(),
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun parseGeminiEnvelope(rawBody: String): GeminiTutorResponse? {
         return try {
             val root = JSONObject(rawBody)
             val candidates = root.optJSONArray("candidates") ?: return null
@@ -184,31 +283,32 @@ class GeminiTutorService {
             val content = candidates.getJSONObject(0).optJSONObject("content") ?: return null
             val parts = content.optJSONArray("parts") ?: return null
             if (parts.length() == 0) return null
-            var text = parts.getJSONObject(0).optString("text", "").trim()
-            if (text.isEmpty()) return null
-
-            // Strip accidental markdown code fences if present
-            if (text.startsWith("```")) {
-                text = text
-                    .removePrefix("```json")
-                    .removePrefix("```")
-                    .removeSuffix("```")
-                    .trim()
-            }
-
-            val parsed = JSONObject(text)
-            val reply = parsed.optString("reply", "").trim()
-            val corrected = parsed.optString("corrected", "").trim()
-            val tip = parsed.optString("tip", "").trim()
-            if (reply.isEmpty()) return null
-
-            GeminiTutorResponse(
-                reply = reply,
-                corrected = corrected,
-                tip = tip,
-            )
+            val text = parts.getJSONObject(0).optString("text", "")
+            parseDirectTutorJson(text)
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun mapProxyError(code: Int, rawBody: String): GeminiResult.Error {
+        val detail = try {
+            JSONObject(rawBody).optString("error").orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+        return when (code) {
+            401, 403 -> GeminiResult.Error(
+                detail.ifBlank { "Proxy rejected this request ($code). Check your optional App Token in Tutor Setup." },
+                isAuthError = true,
+            )
+            429 -> GeminiResult.Error(
+                detail.ifBlank { "Free-tier rate limit reached on the proxy. Please wait a moment and try again." }
+            )
+            503 -> GeminiResult.Error(
+                detail.ifBlank { "Cloudflare Worker is missing its GEMINI_API_KEY secret." },
+                isAuthError = true,
+            )
+            else -> GeminiResult.Error(detail.ifBlank { "Proxy error ($code). Please try again." })
         }
     }
 

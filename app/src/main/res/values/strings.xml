@@ -92,4 +92,46 @@
     <string name="chat_restart_confirm_body">Your current conversation turns in this session will be cleared.</string>
     <string name="chat_restart_confirm_action">Restart</string>
     <string name="chat_cancel">Cancel</string>
+
+    <!-- Virtual AI Tutor Stage & Gestures -->
+    <string name="chat_mode_tutor">Tutor</string>
+    <string name="chat_mode_transcript">Chat</string>
+    <string name="chat_mode_toggle_cd">Switch between Virtual Tutor and Transcript view</string>
+    <string name="tutor_name">Salya</string>
+    <string name="tutor_gesture_idle">Ready when you are</string>
+    <string name="tutor_gesture_waving">Waving hello</string>
+    <string name="tutor_gesture_listening">Listening closely…</string>
+    <string name="tutor_gesture_thinking">Thinking carefully…</string>
+    <string name="tutor_gesture_speaking">Speaking…</string>
+    <string name="tutor_gesture_celebrating">Great phrasing!</string>
+    <string name="tutor_gesture_coaching">Quick coaching tip</string>
+    <string name="tutor_replay_prompt">Tap to hear again</string>
+
+    <!-- Tutor Character Choice -->
+    <string name="settings_character_section">Choose Your Tutor</string>
+    <string name="tutor_character_female">Salya · Female</string>
+    <string name="tutor_character_female_desc">Warm, clear &amp; encouraging</string>
+    <string name="tutor_character_male">Arjun · Male</string>
+    <string name="tutor_character_male_desc">Sharp, calm &amp; executive</string>
+    <string name="tutor_switch_cd">Switch tutor character</string>
+
+    <!-- Connection Mode: Cloudflare Proxy vs BYOK -->
+    <string name="settings_connection_section">AI Connection Mode</string>
+    <string name="settings_mode_proxy">Cloudflare Proxy</string>
+    <string name="settings_mode_byok">Own API Key</string>
+    <string name="settings_proxy_url_label">Worker Proxy URL</string>
+    <string name="settings_proxy_url_placeholder">https://salya-tutor-proxy.yourname.workers.dev</string>
+    <string name="settings_proxy_url_helper">Keeps your free Gemini key hidden on Cloudflare\'s free edge servers so users never paste a key.</string>
+    <string name="settings_proxy_token_label">Optional App Token (X-App-Token)</string>
+    <string name="settings_proxy_token_placeholder">Leave blank unless APP_TOKEN secret is set</string>
+    <string name="settings_proxy_setup_title">Free Cloudflare Worker setup</string>
+    <string name="settings_proxy_step_1">1. Open cloudflare-worker/ in your project repo.</string>
+    <string name="settings_proxy_step_2">2. Run npx wrangler secret put GEMINI_API_KEY.</string>
+    <string name="settings_proxy_step_3">3. Run npx wrangler deploy and paste the HTTPS URL above.</string>
+    <string name="home_setup_banner_title">Connect your free AI tutor</string>
+    <string name="home_setup_banner_body">Paste your free Cloudflare Worker URL (no key needed for users) or add your own Gemini API key.</string>
+    <string name="home_proxy_ready_badge">Proxy Ready</string>
+    <string name="home_tutor_chip">Tutor: %1$s</string>
+    <string name="chat_missing_connection_title">AI connection required</string>
+    <string name="chat_missing_connection_body">Set up a free Cloudflare Worker URL or your own Gemini API key in Tutor Setup to start speaking.</string>
 </resources>

@@ -32,6 +32,7 @@ data class ChatUiState(
     val isAuthError: Boolean = false,
     val failedTranscript: String? = null,
     val isTypingMode: Boolean = false,
+    val isStageView: Boolean = true,
     val draftText: String = "",
 )
 
@@ -53,6 +54,10 @@ class ChatViewModel(scenarioId: String) : ViewModel() {
 
     fun setTypingMode(enabled: Boolean) {
         _uiState.update { it.copy(isTypingMode = enabled) }
+    }
+
+    fun setStageView(enabled: Boolean) {
+        _uiState.update { it.copy(isStageView = enabled) }
     }
 
     fun updateDraftText(text: String) {
@@ -128,6 +133,7 @@ class ChatViewModel(scenarioId: String) : ViewModel() {
                 scenario = scenario,
                 messages = listOf(starter),
                 isTypingMode = it.isTypingMode,
+                isStageView = it.isStageView,
             )
         }
         _effects.tryEmit(ChatEffect.SpeakReply(starter.id, starter.text))
@@ -140,9 +146,8 @@ class ChatViewModel(scenarioId: String) : ViewModel() {
     ) {
         viewModelScope.launch {
             when (val result = geminiService.sendTurn(
-                apiKey = prefs.apiKey,
+                preferences = prefs,
                 scenario = scenario,
-                nativeLanguage = prefs.nativeLanguage,
                 history = history,
                 userTranscript = transcript,
             )) {

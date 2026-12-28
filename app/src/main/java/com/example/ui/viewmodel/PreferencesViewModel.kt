@@ -3,7 +3,9 @@ package com.example.ui.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.model.ConnectionMode
 import com.example.data.model.NativeLanguage
+import com.example.data.model.TutorCharacter
 import com.example.data.model.TutorPreferences
 import com.example.data.model.VoiceAccent
 import com.example.data.preferences.TutorPreferencesRepository
@@ -36,16 +38,24 @@ class PreferencesViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun savePreferences(
+        connectionMode: ConnectionMode,
+        proxyUrl: String,
+        proxyAppToken: String,
         apiKey: String,
         nativeLanguage: NativeLanguage,
         voiceAccent: VoiceAccent,
+        tutorCharacter: TutorCharacter,
         onSaved: () -> Unit = {},
     ) {
         viewModelScope.launch {
             repository.savePreferences(
+                connectionMode = connectionMode,
+                proxyUrl = proxyUrl,
+                proxyAppToken = proxyAppToken,
                 apiKey = apiKey,
                 nativeLanguage = nativeLanguage,
                 voiceAccent = voiceAccent,
+                tutorCharacter = tutorCharacter,
                 markOnboardingDone = true,
             )
             onSaved()
@@ -59,9 +69,9 @@ class PreferencesViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun quickUpdateLanguage(language: NativeLanguage) {
+    fun quickUpdateCharacter(character: TutorCharacter) {
         viewModelScope.launch {
-            repository.updateNativeLanguage(language)
+            repository.updateTutorCharacter(character)
         }
     }
 

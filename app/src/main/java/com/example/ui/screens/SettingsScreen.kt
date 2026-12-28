@@ -2,8 +2,10 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -25,10 +28,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Visibility
@@ -65,21 +70,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.model.ConnectionMode
 import com.example.data.model.NativeLanguage
+import com.example.data.model.TutorCharacter
 import com.example.data.model.TutorPreferences
 import com.example.data.model.VoiceAccent
+import com.example.ui.components.TutorGesture
+import com.example.ui.components.VirtualTutorCanvas
 import com.example.ui.theme.LocalTutorColors
 import kotlinx.coroutines.launch
 
@@ -89,7 +96,15 @@ fun SettingsScreen(
     currentPreferences: TutorPreferences,
     isOnboarding: Boolean,
     onBackClick: () -> Unit,
-    onSave: (apiKey: String, nativeLanguage: NativeLanguage, voiceAccent: VoiceAccent) -> Unit,
+    onSave: (
+        connectionMode: ConnectionMode,
+        proxyUrl: String,
+        proxyAppToken: String,
+        apiKey: String,
+        nativeLanguage: NativeLanguage,
+        voiceAccent: VoiceAccent,
+        tutorCharacter: TutorCharacter,
+    ) -> Unit,
     onClearKey: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -97,6 +112,15 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val tutorColors = LocalTutorColors.current
 
+    var connectionMode by remember(currentPreferences.connectionMode) {
+        mutableStateOf(currentPreferences.connectionMode)
+    }
+    var proxyUrlInput by rememberSaveable(currentPreferences.proxyUrl) {
+        mutableStateOf(currentPreferences.proxyUrl)
+    }
+    var proxyTokenInput by rememberSaveable(currentPreferences.proxyAppToken) {
+        mutableStateOf(currentPreferences.proxyAppToken)
+    }
     var apiKeyInput by rememberSaveable(currentPreferences.apiKey) {
         mutableStateOf(currentPreferences.apiKey)
     }
@@ -106,15 +130,19 @@ fun SettingsScreen(
     var selectedAccent by remember(currentPreferences.voiceAccent) {
         mutableStateOf(currentPreferences.voiceAccent)
     }
+    var selectedCharacter by remember(currentPreferences.tutorCharacter) {
+        mutableStateOf(currentPreferences.tutorCharacter)
+    }
     var showApiKey by rememberSaveable { mutableStateOf(false) }
+    var showProxyToken by rememberSaveable { mutableStateOf(false) }
     var languageMenuExpanded by remember { mutableStateOf(false) }
 
     val savedToast = stringResource(R.string.action_saved)
     val browserError = stringResource(R.string.settings_browser_error)
-    val previewPainter = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.img_tutor_onboarding)
-    } else {
-        null
+
+    val isReadyBadge = when (connectionMode) {
+        ConnectionMode.PROXY -> proxyUrlInput.trim().startsWith("https://", ignoreCase = true)
+        ConnectionMode.BYOK -> apiKeyInput.trim().isNotEmpty()
     }
 
     Scaffold(
@@ -162,7 +190,7 @@ fun SettingsScreen(
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                // Onboarding illustration card
+                // Choose Your Virtual Tutor (Professional Female Salya / Professional Male Arjun)
                 Surface(
                     shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -171,36 +199,111 @@ fun SettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        AsyncImage(
-                            model = R.drawable.img_tutor_onboarding,
-                            contentDescription = null,
-                            placeholder = previewPainter,
-                            error = previewPainter,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(16f / 9f)
-                                .clip(RoundedCornerShape(16.dp)),
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = stringResource(R.string.settings_onboarding_headline),
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = stringResource(R.string.settings_onboarding_subtitle),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Person,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_character_section),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            TutorCharacter.entries.forEach { character ->
+                                val isSelected = selectedCharacter == character
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("tutor_character_card_${character.id}")
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .clickable { selectedCharacter = character },
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerLow
+                                    },
+                                    border = BorderStroke(
+                                        width = if (isSelected) 2.dp else 1.dp,
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant
+                                        },
+                                    ),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .aspectRatio(1f)
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+                                        ) {
+                                            VirtualTutorCanvas(
+                                                gesture = if (isSelected) TutorGesture.WAVING else TutorGesture.IDLE,
+                                                rmsLevel = 0f,
+                                                character = character,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                            if (isSelected) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(6.dp)
+                                                        .size(22.dp)
+                                                        .clip(CircleShape)
+                                                        .background(MaterialTheme.colorScheme.primary),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.CheckCircle,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = stringResource(character.roleLabelRes),
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                        )
+                                        Text(
+                                            text = stringResource(character.styleDescRes),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 2,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
-                // Gemini API Key section
+                // Connection Mode: Free Cloudflare Worker Proxy vs Own Gemini API Key
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -222,28 +325,31 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Key,
+                                    imageVector = if (connectionMode == ConnectionMode.PROXY) {
+                                        Icons.Rounded.Cloud
+                                    } else {
+                                        Icons.Rounded.Key
+                                    },
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(20.dp),
                                 )
                                 Text(
-                                    text = stringResource(R.string.settings_api_key_section),
+                                    text = stringResource(R.string.settings_connection_section),
                                     style = MaterialTheme.typography.titleMedium,
                                 )
                             }
 
-                            val hasKey = apiKeyInput.trim().isNotEmpty()
                             Surface(
                                 shape = RoundedCornerShape(100.dp),
-                                color = if (hasKey) tutorColors.perfectGreenContainer else tutorColors.correctionContainer,
+                                color = if (isReadyBadge) tutorColors.perfectGreenContainer else tutorColors.correctionContainer,
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    if (hasKey) {
+                                    if (isReadyBadge) {
                                         Icon(
                                             imageVector = Icons.Rounded.CheckCircle,
                                             contentDescription = null,
@@ -252,142 +358,261 @@ fun SettingsScreen(
                                         )
                                     }
                                     Text(
-                                        text = if (hasKey) {
-                                            stringResource(R.string.home_key_ready_badge)
-                                        } else {
-                                            stringResource(R.string.home_key_missing_badge)
+                                        text = when {
+                                            isReadyBadge && connectionMode == ConnectionMode.PROXY ->
+                                                stringResource(R.string.home_proxy_ready_badge)
+                                            isReadyBadge ->
+                                                stringResource(R.string.home_key_ready_badge)
+                                            else ->
+                                                stringResource(R.string.home_key_missing_badge)
                                         },
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (hasKey) tutorColors.perfectGreen else tutorColors.correctionAccent,
+                                        color = if (isReadyBadge) tutorColors.perfectGreen else tutorColors.correctionAccent,
                                     )
                                 }
                             }
                         }
 
-                        OutlinedTextField(
-                            value = apiKeyInput,
-                            onValueChange = { apiKeyInput = it },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_api_key_input"),
-                            label = { Text(stringResource(R.string.settings_api_key_label)) },
-                            placeholder = { Text(stringResource(R.string.settings_api_key_placeholder)) },
-                            supportingText = { Text(stringResource(R.string.settings_api_key_helper)) },
-                            singleLine = true,
-                            visualTransformation = if (showApiKey) {
-                                VisualTransformation.None
-                            } else {
-                                PasswordVisualTransformation()
-                            },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            trailingIcon = {
-                                IconButton(
-                                    onClick = { showApiKey = !showApiKey },
-                                    modifier = Modifier.testTag("settings_toggle_key_visibility"),
-                                ) {
-                                    Icon(
-                                        imageVector = if (showApiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                        contentDescription = stringResource(
-                                            if (showApiKey) R.string.settings_api_key_hide else R.string.settings_api_key_show
-                                        ),
-                                    )
-                                }
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                            ),
-                        )
-
-                        if (currentPreferences.hasApiKey) {
-                            TextButton(
-                                onClick = {
-                                    apiKeyInput = ""
-                                    onClearKey()
-                                },
-                                modifier = Modifier
-                                    .align(Alignment.End)
-                                    .testTag("settings_clear_key_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.size(6.dp))
-                                Text(stringResource(R.string.settings_api_key_clear))
-                            }
-                        }
-
-                        // Step-by-step free key guide
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = tutorColors.tipContainer,
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Column(
+                            FilterChip(
+                                selected = connectionMode == ConnectionMode.PROXY,
+                                onClick = { connectionMode = ConnectionMode.PROXY },
+                                label = { Text(stringResource(R.string.settings_mode_proxy), maxLines = 1) },
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Info,
-                                        contentDescription = null,
-                                        tint = tutorColors.tipAccent,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.settings_how_to_get_key),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = tutorColors.onTipContainer,
-                                    )
-                                }
-                                Text(
-                                    text = stringResource(R.string.settings_step_1),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = tutorColors.onTipContainer,
+                                    .weight(1f)
+                                    .testTag("mode_chip_proxy"),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                ),
+                            )
+                            FilterChip(
+                                selected = connectionMode == ConnectionMode.BYOK,
+                                onClick = { connectionMode = ConnectionMode.BYOK },
+                                label = { Text(stringResource(R.string.settings_mode_byok), maxLines = 1) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("mode_chip_byok"),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                ),
+                            )
+                        }
+
+                        AnimatedVisibility(visible = connectionMode == ConnectionMode.PROXY) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedTextField(
+                                    value = proxyUrlInput,
+                                    onValueChange = { proxyUrlInput = it },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_proxy_url_input"),
+                                    label = { Text(stringResource(R.string.settings_proxy_url_label)) },
+                                    placeholder = { Text(stringResource(R.string.settings_proxy_url_placeholder)) },
+                                    supportingText = { Text(stringResource(R.string.settings_proxy_url_helper)) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                                    ),
                                 )
-                                Text(
-                                    text = stringResource(R.string.settings_step_2),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = tutorColors.onTipContainer,
-                                )
-                                Text(
-                                    text = stringResource(R.string.settings_step_3),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = tutorColors.onTipContainer,
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                TextButton(
-                                    onClick = {
-                                        try {
-                                            val intent = Intent(
-                                                Intent.ACTION_VIEW,
-                                                Uri.parse("https://aistudio.google.com/apikey"),
+
+                                OutlinedTextField(
+                                    value = proxyTokenInput,
+                                    onValueChange = { proxyTokenInput = it },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_proxy_token_input"),
+                                    label = { Text(stringResource(R.string.settings_proxy_token_label)) },
+                                    placeholder = { Text(stringResource(R.string.settings_proxy_token_placeholder)) },
+                                    singleLine = true,
+                                    visualTransformation = if (showProxyToken) {
+                                        VisualTransformation.None
+                                    } else {
+                                        PasswordVisualTransformation()
+                                    },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                    trailingIcon = {
+                                        IconButton(onClick = { showProxyToken = !showProxyToken }) {
+                                            Icon(
+                                                imageVector = if (showProxyToken) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                contentDescription = null,
                                             )
-                                            context.startActivity(intent)
-                                        } catch (_: Exception) {
-                                            scope.launch { snackbarHostState.showSnackbar(browserError) }
                                         }
                                     },
-                                    modifier = Modifier.testTag("settings_open_ai_studio_button"),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                                    ),
+                                )
+
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = tutorColors.tipContainer,
                                 ) {
-                                    Text(
-                                        text = stringResource(R.string.action_get_free_key),
-                                        color = tutorColors.tipAccent,
-                                    )
-                                    Spacer(modifier = Modifier.size(6.dp))
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                                        contentDescription = null,
-                                        tint = tutorColors.tipAccent,
-                                        modifier = Modifier.size(16.dp),
-                                    )
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Info,
+                                                contentDescription = null,
+                                                tint = tutorColors.tipAccent,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.settings_proxy_setup_title),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = tutorColors.onTipContainer,
+                                            )
+                                        }
+                                        Text(
+                                            text = stringResource(R.string.settings_proxy_step_1),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = tutorColors.onTipContainer,
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.settings_proxy_step_2),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = tutorColors.onTipContainer,
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.settings_proxy_step_3),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = tutorColors.onTipContainer,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        AnimatedVisibility(visible = connectionMode == ConnectionMode.BYOK) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedTextField(
+                                    value = apiKeyInput,
+                                    onValueChange = { apiKeyInput = it },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_api_key_input"),
+                                    label = { Text(stringResource(R.string.settings_api_key_label)) },
+                                    placeholder = { Text(stringResource(R.string.settings_api_key_placeholder)) },
+                                    supportingText = { Text(stringResource(R.string.settings_api_key_helper)) },
+                                    singleLine = true,
+                                    visualTransformation = if (showApiKey) {
+                                        VisualTransformation.None
+                                    } else {
+                                        PasswordVisualTransformation()
+                                    },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                    trailingIcon = {
+                                        IconButton(
+                                            onClick = { showApiKey = !showApiKey },
+                                            modifier = Modifier.testTag("settings_toggle_key_visibility"),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (showApiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                contentDescription = stringResource(
+                                                    if (showApiKey) R.string.settings_api_key_hide else R.string.settings_api_key_show
+                                                ),
+                                            )
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                                    ),
+                                )
+
+                                if (currentPreferences.hasApiKey) {
+                                    TextButton(
+                                        onClick = {
+                                            apiKeyInput = ""
+                                            onClearKey()
+                                        },
+                                        modifier = Modifier
+                                            .align(Alignment.End)
+                                            .testTag("settings_clear_key_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(modifier = Modifier.size(6.dp))
+                                        Text(stringResource(R.string.settings_api_key_clear))
+                                    }
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = tutorColors.tipContainer,
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Info,
+                                                contentDescription = null,
+                                                tint = tutorColors.tipAccent,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.settings_how_to_get_key),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = tutorColors.onTipContainer,
+                                            )
+                                        }
+                                        Text(stringResource(R.string.settings_step_1), style = MaterialTheme.typography.bodySmall, color = tutorColors.onTipContainer)
+                                        Text(stringResource(R.string.settings_step_2), style = MaterialTheme.typography.bodySmall, color = tutorColors.onTipContainer)
+                                        Text(stringResource(R.string.settings_step_3), style = MaterialTheme.typography.bodySmall, color = tutorColors.onTipContainer)
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        TextButton(
+                                            onClick = {
+                                                try {
+                                                    val intent = Intent(
+                                                        Intent.ACTION_VIEW,
+                                                        Uri.parse("https://aistudio.google.com/apikey"),
+                                                    )
+                                                    context.startActivity(intent)
+                                                } catch (_: Exception) {
+                                                    scope.launch { snackbarHostState.showSnackbar(browserError) }
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("settings_open_ai_studio_button"),
+                                        ) {
+                                            Text(stringResource(R.string.action_get_free_key), color = tutorColors.tipAccent)
+                                            Spacer(modifier = Modifier.size(6.dp))
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                                contentDescription = null,
+                                                tint = tutorColors.tipAccent,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -456,15 +681,8 @@ fun SettingsScreen(
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                Text(
-                                                    text = lang.englishName,
-                                                    style = MaterialTheme.typography.bodyLarge,
-                                                )
-                                                Text(
-                                                    text = lang.nativeLabel,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
+                                                Text(lang.englishName, style = MaterialTheme.typography.bodyLarge)
+                                                Text(lang.nativeLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                         },
                                         onClick = {
@@ -504,12 +722,7 @@ fun SettingsScreen(
                                 FilterChip(
                                     selected = isSelected,
                                     onClick = { selectedAccent = accent },
-                                    label = {
-                                        Text(
-                                            text = stringResource(accent.labelRes),
-                                            maxLines = 1,
-                                        )
-                                    },
+                                    label = { Text(stringResource(accent.labelRes), maxLines = 1) },
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("accent_chip_${accent.shortLabel}"),
@@ -524,7 +737,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // Local privacy reassurance
+                // Local privacy note
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -549,7 +762,15 @@ fun SettingsScreen(
 
                 Button(
                     onClick = {
-                        onSave(apiKeyInput.trim(), selectedLanguage, selectedAccent)
+                        onSave(
+                            connectionMode,
+                            proxyUrlInput.trim(),
+                            proxyTokenInput.trim(),
+                            apiKeyInput.trim(),
+                            selectedLanguage,
+                            selectedAccent,
+                            selectedCharacter,
+                        )
                         if (!isOnboarding) {
                             scope.launch { snackbarHostState.showSnackbar(savedToast) }
                         }

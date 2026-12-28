@@ -110,7 +110,7 @@ fun HomeScreen(
                                 contentDescription = stringResource(R.string.action_settings),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            if (!preferences.hasApiKey) {
+                            if (!preferences.isConfigured) {
                                 Box(
                                     modifier = Modifier
                                         .size(9.dp)
@@ -145,7 +145,7 @@ fun HomeScreen(
                     )
                 }
 
-                if (!preferences.hasApiKey) {
+                if (!preferences.isConfigured) {
                     item {
                         MissingApiKeyBanner(onClick = onSettingsClick)
                     }
@@ -270,15 +270,15 @@ private fun HeroBannerCard(
                 ) {
                     QuickPrefPill(
                         icon = Icons.Rounded.Translate,
-                        label = stringResource(
-                            R.string.home_native_chip,
-                            preferences.nativeLanguage.englishName,
-                        ),
+                        label = preferences.nativeLanguage.englishName,
                         onClick = onSettingsClick,
                     )
                     QuickPrefPill(
                         icon = Icons.Rounded.RecordVoiceOver,
-                        label = preferences.voiceAccent.shortLabel,
+                        label = stringResource(
+                            R.string.home_tutor_chip,
+                            preferences.tutorCharacter.displayName,
+                        ),
                         onClick = onSettingsClick,
                     )
                 }
@@ -352,13 +352,13 @@ private fun MissingApiKeyBanner(onClick: () -> Unit) {
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = stringResource(R.string.home_key_banner_title),
+                    text = stringResource(R.string.home_setup_banner_title),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = stringResource(R.string.home_key_banner_body),
+                    text = stringResource(R.string.home_setup_banner_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
                 )

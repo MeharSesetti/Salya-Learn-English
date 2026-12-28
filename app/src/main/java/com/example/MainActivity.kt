@@ -91,11 +91,15 @@ fun LinguaVoiceApp(
                 currentPreferences = prefs,
                 isOnboarding = true,
                 onBackClick = {},
-                onSave = { apiKey, nativeLanguage, voiceAccent ->
+                onSave = { mode, proxyUrl, proxyToken, apiKey, nativeLanguage, voiceAccent, tutorCharacter ->
                     preferencesViewModel.savePreferences(
+                        connectionMode = mode,
+                        proxyUrl = proxyUrl,
+                        proxyAppToken = proxyToken,
                         apiKey = apiKey,
                         nativeLanguage = nativeLanguage,
                         voiceAccent = voiceAccent,
+                        tutorCharacter = tutorCharacter,
                         onSaved = {
                             navController.navigate(Routes.ROUTE_HOME) {
                                 popUpTo(Routes.ROUTE_ONBOARDING) { inclusive = true }
@@ -124,11 +128,15 @@ fun LinguaVoiceApp(
                 currentPreferences = prefs,
                 isOnboarding = false,
                 onBackClick = { navController.popBackStack() },
-                onSave = { apiKey, nativeLanguage, voiceAccent ->
+                onSave = { mode, proxyUrl, proxyToken, apiKey, nativeLanguage, voiceAccent, tutorCharacter ->
                     preferencesViewModel.savePreferences(
+                        connectionMode = mode,
+                        proxyUrl = proxyUrl,
+                        proxyAppToken = proxyToken,
                         apiKey = apiKey,
                         nativeLanguage = nativeLanguage,
                         voiceAccent = voiceAccent,
+                        tutorCharacter = tutorCharacter,
                     )
                 },
                 onClearKey = { preferencesViewModel.clearApiKey() },
@@ -149,6 +157,9 @@ fun LinguaVoiceApp(
                 onOpenSettings = { navController.navigate(Routes.ROUTE_SETTINGS) },
                 onToggleAccent = { nextAccent ->
                     preferencesViewModel.quickUpdateAccent(nextAccent)
+                },
+                onSwitchCharacter = { nextCharacter ->
+                    preferencesViewModel.quickUpdateCharacter(nextCharacter)
                 },
             )
         }
