@@ -1,4 +1,4 @@
-# LinguaVoice
+# Salya-Voice-tutor
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0F6B5E.svg)](https://opensource.org/licenses/MIT)
 [![Platform](https://img.shields.io/badge/Platform-Android%20(Kotlin%20%2B%20Compose)-3DDC84.svg)](#)
